@@ -252,7 +252,7 @@ final class BrowserRecordingTest extends TestCase
     private function recordingBrowser(string $path): Browser
     {
         $configuration = $this->startBrowser(timeout: 2000);
-        $this->driver?->navigate($configuration->baseUrl.$path);
+        $this->driver->navigate($configuration->baseUrl.$path);
 
         return new Browser($this->driver ?? self::fail('Driver did not start.'), $configuration)->recording();
     }
