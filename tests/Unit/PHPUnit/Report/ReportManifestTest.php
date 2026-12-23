@@ -223,4 +223,26 @@ final class ReportManifestTest extends TestCase
 
         return $moment;
     }
+
+    public function test_steps_outline_the_recording_without_gaps(): void
+    {
+        $moment = static fn (int $step, ?string $label, int $atMs, ?string $outcome = null): Moment => new Moment('', 'x', $step, 0, 0, outcome: $outcome === null ? null : 'failed', atMs: $atMs, step: $label);
+        $recording = new TestRecording('A::test', 'A', false, [
+            $moment(0, null, 10),
+            $moment(1, 'Open', 50),
+            $moment(1, 'Open', 900),
+            $moment(2, 'Save', 1000),
+            $moment(2, 'Save', 1300, 'failed'),
+        ]);
+
+        $manifest = ReportManifest::build([$recording], [['a', 'a', 'a', 'a', 'a']], [null]);
+
+        self::assertIsArray($manifest['tests']);
+        self::assertIsArray($manifest['tests'][0]);
+        self::assertSame([
+            ['index' => 0, 'label' => 'Start', 'startMs' => 10, 'endMs' => 50, 'failed' => false],
+            ['index' => 1, 'label' => 'Open', 'startMs' => 50, 'endMs' => 1000, 'failed' => false],
+            ['index' => 2, 'label' => 'Save', 'startMs' => 1000, 'endMs' => 1300, 'failed' => true],
+        ], $manifest['tests'][0]['steps']);
+    }
 }

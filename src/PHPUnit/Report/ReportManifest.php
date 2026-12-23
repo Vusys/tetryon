@@ -37,6 +37,7 @@ final class ReportManifest
                 'title' => $recording->title,
                 'group' => $groups[$index],
                 'totalSteps' => $totalSteps,
+                'steps' => self::steps($recording->moments),
                 'passed' => $recording->passed,
                 'index' => $index + 1,
                 'total' => $total,
@@ -152,6 +153,40 @@ final class ReportManifest
     }
 
     /**
+     * The outline the player draws its timeline and step list from: each
+     * beat's label and when it ran. A step lasts until the next one opens, so
+     * the proofs after a beat count towards it and the timeline has no gaps.
+     *
+     * @param  list<Moment>  $moments
+     * @return list<array{index: int, label: string, startMs: int, endMs: int, failed: bool}>
+     */
+    private static function steps(array $moments): array
+    {
+        $steps = [];
+        foreach ($moments as $moment) {
+            $last = array_key_last($steps);
+            if ($last !== null) {
+                $steps[$last]['endMs'] = $moment->atMs;
+            }
+            if ($last === null || $steps[$last]['index'] !== $moment->stepIndex) {
+                $steps[] = [
+                    'index' => $moment->stepIndex,
+                    'label' => $moment->step ?? 'Start',
+                    'startMs' => $moment->atMs,
+                    'endMs' => $moment->atMs,
+                    'failed' => false,
+                ];
+                $last = array_key_last($steps);
+            }
+            if ($moment->outcome === 'failed') {
+                $steps[$last]['failed'] = true;
+            }
+        }
+
+        return $steps;
+    }
+
+    /**
      * @param  list<string>  $paths
      * @return list<array<string, mixed>>
      */
@@ -172,6 +207,9 @@ final class ReportManifest
                 'atMs' => $moment->atMs,
                 'overlay' => $moment->overlay,
                 'key' => $moment->key,
+                'step' => $moment->step,
+                'action' => $moment->action,
+                'waiting' => $moment->waiting,
                 'selectorTrace' => $moment->selectorFailure === null ? null : [
                     'target' => $moment->selectorFailure->target,
                     'attempts' => array_map(

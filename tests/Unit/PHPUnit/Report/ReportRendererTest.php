@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Vusys\Tetryon\Core\Config\Configuration;
 use Vusys\Tetryon\Core\Diagnostics\ArtifactBag;
+use Vusys\Tetryon\Core\Support\Build;
 use Vusys\Tetryon\PHPUnit\Report\Moment;
 use Vusys\Tetryon\PHPUnit\Report\ReportRenderer;
 use Vusys\Tetryon\PHPUnit\Report\TestRecording;
@@ -133,6 +134,14 @@ final class ReportRendererTest extends TestCase
 
         self::assertStringNotContainsString($hostile, $html);
         self::assertSame(2, substr_count($html, '</script>'));
+    }
+
+    public function test_the_report_names_the_build_that_made_it(): void
+    {
+        $html = ReportRenderer::renderHtml(['summary' => [], 'tests' => []]);
+
+        self::assertStringContainsString('"build":"'.Build::describe().'"', $html);
+        self::assertNotSame('unknown build', Build::describe());
     }
 
     public function test_parallel_workers_combine_into_one_report(): void

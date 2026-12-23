@@ -6,6 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Recordings say what is happening.** Gestures and waits are captioned under the beat's label (`Click “Save”`, `Waiting until "Saved" is shown`), with password fields masked. The player gains a step list and a timeline whose bars are as long as their steps, both clickable, and a footer naming the Tetryon build.
+- **`label:` on every assertion and on `waitForExpression()`**, to replace the automatic caption.
+
+### Changed
+
+- **Assertions are captioned in plain English**: `"Dashboard" is shown` rather than `assertSee("Dashboard")`. The exact call stays in the assertions panel.
+
 ## [0.9.0] - 2026-11-17
 
 A reused browser can now checkpoint the database too, so a test class seeds and logs in once. One change can break existing suites: `press()` only presses buttons now, so use `click()` for links and other elements.
