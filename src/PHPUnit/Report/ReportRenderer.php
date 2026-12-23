@@ -948,6 +948,12 @@ final class ReportRenderer
             }
 
             function startPlaying() {
+                // At the very end there is nothing left to play, so start the test again.
+                if (state.testIndex === data.tests.length - 1 && state.momentIndex === currentTest().moments.length - 1) {
+                    state.momentIndex = 0;
+                    renderMoment();
+                    followOutline();
+                }
                 els.play.setAttribute('aria-pressed', 'true');
                 playing = true;
                 renderProgress();

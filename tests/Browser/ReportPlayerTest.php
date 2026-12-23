@@ -94,6 +94,17 @@ final class ReportPlayerTest extends BrowserTestCase
             ->assertExpressionEquals("document.querySelectorAll('#steps .step.is-done').length", 2);
     }
 
+    public function test_play_restarts_a_finished_test(): void
+    {
+        $this->browser()->visit('/index.html')
+            ->click('#steps [data-step="1"]')
+            ->press('Next moment')->press('Next moment')->press('Next moment')
+            ->assertExpressionEquals("document.getElementById('action').textContent", 'Passed')
+            ->click('#play')
+            ->waitForExpression("document.getElementById('step-title').textContent === 'Open the page'")
+            ->assertExpressionEquals("document.getElementById('play').getAttribute('aria-pressed')", 'true');
+    }
+
     public function test_every_assertion_is_listed_from_the_start_and_ticked_off_as_it_is_met(): void
     {
         $classes = "Array.from(document.querySelectorAll('.assertion'), (b) => b.className.replace('assertion', '').trim()).join(',')";
