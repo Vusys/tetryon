@@ -8,12 +8,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- **Recordings say what is happening.** Gestures and waits are captioned under the beat's label (`Click “Save”`, `Waiting until "Saved" is shown`), with password fields masked. The player gains a step list and a timeline whose bars are as long as their steps, both clickable, and a footer naming the Tetryon build.
+- **Recordings say what is happening.** Gestures and waits are captioned under the beat's label (`Click “Save”`, `Waiting until "Saved" is shown`), with password fields masked. The player gains an outline of every step and its assertions, ticked off as each is met; a timeline whose bars are as long as their steps; and a footer naming the Tetryon build. They replace the thumbnail strip.
 - **`label:` on every assertion and on `waitForExpression()`**, to replace the automatic caption.
 
 ### Changed
 
-- **Assertions are captioned in plain English**: `"Dashboard" is shown` rather than `assertSee("Dashboard")`. The exact call stays in the assertions panel.
+- **Assertions are captioned in plain English**: `"Dashboard" is shown` rather than `assertSee("Dashboard")`. The exact call shows on hovering over it in the outline.
 
 ## [0.9.0] - 2026-11-17
 

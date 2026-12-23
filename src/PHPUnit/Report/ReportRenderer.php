@@ -300,6 +300,9 @@ final class ReportRenderer
         }
         * { box-sizing: border-box; }
         body {
+            display: flex;
+            flex-direction: column;
+            min-height: 100vh;
             margin: 0;
             background: var(--paper);
             color: var(--ink);
@@ -320,10 +323,11 @@ final class ReportRenderer
         .summary-seg { flex: 1; border-radius: 2px; background: var(--border); }
         .summary-seg.is-passed { background: var(--passed); }
         .summary-seg.is-failed { background: var(--failed); }
-        #layout { display: flex; min-height: calc(100vh - 49px); }
-        #sidebar { width: 340px; border-right: 1px solid var(--border); background: var(--panel); flex-shrink: 0; }
+        #layout { display: flex; flex: 1; }
+        #sidebar { width: 280px; border-right: 1px solid var(--border); background: var(--panel); flex-shrink: 0; }
         #filter { width: 100%; padding: 10px 12px; border: none; border-bottom: 1px solid var(--border); background: transparent; color: var(--ink); font: inherit; outline: none; }
-        .sidebar-list { overflow-y: auto; max-height: calc(100vh - 90px); }
+        #sidebar-inner { position: sticky; top: 0; }
+        .sidebar-list { overflow-y: auto; max-height: calc(100vh - 85px); }
         .sidebar-row {
             display: flex;
             align-items: center;
@@ -379,31 +383,37 @@ final class ReportRenderer
         #action .verified-badge { color: var(--passed); margin-right: 6px; }
         #action .wait-badge { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border: 2px solid var(--accent); border-top-color: transparent; border-radius: 50%; animation: wait-spin 900ms linear infinite; }
         @keyframes wait-spin { to { transform: rotate(360deg); } }
-        #timeline { display: flex; gap: 3px; padding: 12px 16px 0; }
-        #timeline button { flex-basis: 0; min-width: 28px; padding: 0; border: none; background: none; color: var(--muted); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+        /* The outline is as tall as the test is long; the player stays put while the page scrolls. */
+        #theatre { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+        #stage-wrap { position: sticky; top: 12px; }
+        @media (max-width: 1100px) { #theatre { grid-template-columns: minmax(0, 1fr); } #stage-wrap { position: static; } }
+        #timeline { display: flex; gap: min(3px, 0.3%); padding: 12px 16px; }
+        #timeline button { flex-basis: 0; min-width: 0; overflow: hidden; padding: 0; border: none; background: none; color: var(--muted); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
         #timeline .track { display: block; height: 8px; border-radius: 4px; background: var(--border); overflow: hidden; }
         #timeline .fill { display: block; width: 0; height: 100%; background: var(--accent); }
         #timeline .is-failed .fill { background: var(--failed); }
-        #timeline .tick { display: block; padding-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        #timeline .is-current .tick { color: var(--ink); font-weight: 600; }
-        #player { display: flex; }
-        #player #stage { flex: 1; min-width: 0; }
-        #steps { width: 270px; flex-shrink: 0; margin: 0; padding: 8px; list-style: none; border-left: 1px solid var(--border); overflow-y: auto; max-height: calc(70vh + 34px); }
-        #steps button { display: flex; gap: 8px; width: 100%; padding: 8px; border: none; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
-        #steps button:hover { background: var(--paper); }
-        #steps .is-done { color: var(--ink); }
-        #steps .is-current { background: var(--accent-light); color: var(--ink); font-weight: 600; }
-        #steps .mark { flex-shrink: 0; width: 1.4em; text-align: center; }
-        #steps .is-done .mark { color: var(--passed); }
-        #steps .is-failed .mark { color: var(--failed); }
-        #steps .label { flex: 1; overflow-wrap: anywhere; }
-        #steps .took { flex-shrink: 0; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 21px; font-variant-numeric: tabular-nums; }
-        #generator { padding: 8px 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+        #outline { padding: 4px 0; }
+        #outline h2 { margin: 0 0 8px; padding: 0 8px; color: var(--muted); font-size: 13px; font-weight: 400; }
+        #outline ol, #outline ul { margin: 0; padding: 0; list-style: none; }
+        #outline li { scroll-margin: 80px 0; }
+        #outline button { display: flex; gap: 8px; width: 100%; border: none; border-radius: 6px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+        #outline button:hover { background: var(--panel); }
+        #outline .mark { flex-shrink: 0; width: 1.4em; color: var(--muted); text-align: center; }
+        #outline .label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+        #outline .step { padding: 7px 8px; font-weight: 600; }
+        #outline .took { flex-shrink: 0; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 23px; font-variant-numeric: tabular-nums; }
+        #outline ul { margin: 0 0 8px 18px; }
+        #outline .assertion { padding: 4px 8px; font-size: 14px; }
+        #outline .is-done { color: var(--muted); }
+        #outline .is-done .mark { color: var(--passed); }
+        #outline .is-failed, #outline .is-failed .mark { color: var(--failed); }
+        #outline .is-current { background: var(--accent-light); color: var(--ink); }
+        #generator { position: sticky; bottom: 0; z-index: 1; background: var(--panel); padding: 8px 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
         @media (max-width: 1100px) { #player { flex-direction: column; } #steps { width: auto; border-left: none; border-top: 1px solid var(--border); } }
         #step-meta { flex-shrink: 0; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
         #stage { display: flex; justify-content: center; padding: 16px; background: var(--paper); }
         #stage-frame { position: relative; display: inline-block; line-height: 0; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; background-size: 100% 100%; }
-        #stage img { max-width: 100%; max-height: 70vh; display: block; }
+        #stage img { max-width: 100%; max-height: max(260px, calc(100vh - 410px)); display: block; }
         #stage img.is-fading { animation: frame-in 180ms ease-out; }
         @keyframes frame-in { from { opacity: 0; } to { opacity: 1; } }
         #overlay { position: absolute; inset: 0; pointer-events: none; line-height: 1.3; }
@@ -426,14 +436,9 @@ final class ReportRenderer
         #play { min-width: 84px; }
         #play[aria-pressed="true"] { background: var(--accent-light); border-color: var(--accent); }
         #nav-controls { display: flex; gap: 8px; }
-        #rail { display: flex; gap: 6px; overflow-x: auto; flex: 1; padding: 2px; }
-        #rail img { height: 44px; border: 2px solid transparent; border-radius: 4px; cursor: pointer; opacity: 0.6; }
-        #rail img.is-selected { border-color: var(--accent); opacity: 1; }
         @media (prefers-reduced-motion: reduce) { #stage img.is-fading, .gesture-ring, #action .wait-badge { animation: none; } }
-        #assertions, #trace, #diagnostics { margin-top: 16px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; }
-        #assertions h2, #trace h2, #diagnostics h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 10px; }
-        #assertions ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-        #assertions code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; background: var(--paper); padding: 3px 8px; border-radius: 4px; display: inline-block; }
+        #trace, #diagnostics { margin-top: 16px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; }
+        #trace h2, #diagnostics h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 10px; }
         #trace table { width: 100%; border-collapse: collapse; font-size: 13px; }
         #trace td { padding: 4px 0; border-bottom: 1px solid var(--border); }
         #trace td:last-child { text-align: right; color: var(--muted); white-space: nowrap; }
@@ -451,21 +456,21 @@ final class ReportRenderer
         </header>
         <div id="layout">
             <nav id="sidebar" hidden>
-                <input id="filter" type="text" placeholder="Filter tests…">
-                <div class="sidebar-list"></div>
+                <div id="sidebar-inner">
+                    <input id="filter" type="text" placeholder="Filter tests…">
+                    <div class="sidebar-list"></div>
+                </div>
             </nav>
             <main>
                 <h2 id="test-title"></h2>
                 <div id="test-meta"></div>
+                <div id="theatre">
                 <div id="stage-wrap">
                     <div id="stage-header">
                         <div id="caption"><div id="step-title"></div><div id="action"></div></div>
                         <span id="step-meta"></span>
                     </div>
-                    <div id="player">
-                        <div id="stage"><div id="stage-frame"><img id="stage-img" alt=""><div id="overlay"></div></div></div>
-                        <ol id="steps" aria-label="Steps"></ol>
-                    </div>
+                    <div id="stage"><div id="stage-frame"><img id="stage-img" alt=""><div id="overlay"></div></div></div>
                     <div id="timeline" role="group" aria-label="Timeline"></div>
                     <div id="nav">
                         <div id="nav-controls">
@@ -478,16 +483,19 @@ final class ReportRenderer
                             </select>
                         </div>
                         <button id="prev" type="button">&larr; Prev</button>
-                        <div id="rail"></div>
                         <button id="next" type="button">Next &rarr;</button>
                     </div>
-                    <footer id="generator"></footer>
                 </div>
-                <div id="assertions" hidden></div>
+                <section id="outline" aria-label="Steps and assertions">
+                    <h2 id="assertion-count"></h2>
+                    <ol id="steps"></ol>
+                </section>
+                </div>
                 <div id="trace" hidden></div>
                 <div id="diagnostics" hidden></div>
             </main>
         </div>
+        <footer id="generator"></footer>
         <script type="application/json" id="tetryon-report-data">__TETRYON_REPORT_DATA__</script>
         <script>
         (function () {
@@ -526,12 +534,11 @@ final class ReportRenderer
                 stageImg: document.getElementById('stage-img'),
                 stageFrame: document.getElementById('stage-frame'),
                 overlay: document.getElementById('overlay'),
-                rail: document.getElementById('rail'),
                 play: document.getElementById('play'),
                 speed: document.getElementById('speed'),
                 prev: document.getElementById('prev'),
                 next: document.getElementById('next'),
-                assertions: document.getElementById('assertions'),
+                assertionCount: document.getElementById('assertion-count'),
                 trace: document.getElementById('trace'),
                 diagnostics: document.getElementById('diagnostics'),
             };
@@ -569,18 +576,27 @@ final class ReportRenderer
                 return length > 0 ? Math.min(1, Math.max(0, (moment.atMs - step.startMs) / length)) : 1;
             }
 
-            function renderSteps(test) {
-                els.steps.hidden = test.totalSteps === 0;
+            // The whole test at a glance: each step, and under it what it proves.
+            // Both are ticked and greyed as playback passes them.
+            function renderOutline(test) {
                 els.steps.innerHTML = test.steps.map(function (s, i) {
-                    return '<li><button type="button" data-step="' + i + '"><span class="mark"></span><span class="label">'
-                        + escapeHtml(s.label) + '</span><span class="took">' + seconds(s.endMs - s.startMs) + '</span></button></li>';
+                    var proofs = test.moments.map(function (m, at) {
+                        if (m.stepIndex !== s.index || !m.assertions || !m.assertions.length) {
+                            return '';
+                        }
+                        return '<li><button type="button" class="assertion" data-moment-index="' + at + '" title="' + escapeHtml(m.assertions.join('\n')) + '">'
+                            + '<span class="mark"></span><span class="label">' + escapeHtml(m.caption) + '</span></button></li>';
+                    }).join('');
+                    return '<li><button type="button" class="step" data-step="' + i + '"><span class="mark"></span><span class="label">'
+                        + escapeHtml(s.label) + '</span><span class="took">' + seconds(s.endMs - s.startMs) + '</span></button>'
+                        + (proofs ? '<ul>' + proofs + '</ul>' : '') + '</li>';
                 }).join('');
                 // Each step's bar is as long as the step took, so a slow one looks slow.
                 els.timeline.innerHTML = test.steps.map(function (s, i) {
                     var took = seconds(s.endMs - s.startMs);
                     return '<button type="button" data-step="' + i + '" class="' + (s.failed ? 'is-failed' : '') + '" style="flex-grow:' + Math.max(1, s.endMs - s.startMs)
                         + '" title="' + escapeHtml(s.label) + ' · ' + took + '" aria-label="' + escapeHtml(s.label) + ', ' + took + '">'
-                        + '<span class="track"><span class="fill"></span></span><span class="tick">' + took + '</span></button>';
+                        + '<span class="track"><span class="fill"></span></span></button>';
                 }).join('');
             }
 
@@ -605,13 +621,37 @@ final class ReportRenderer
                         setFill(fill, next.stepIndex === moment.stepIndex ? stepFraction(test.steps[i], next) : 1, holdMs(test, state.momentIndex));
                     }
                 });
-                els.steps.querySelectorAll('button').forEach(function (button, i) {
+                els.steps.querySelectorAll('.step').forEach(function (button, i) {
                     var reached = i < current || (i === current && state.momentIndex === test.moments.length - 1);
-                    var failed = reached && test.steps[i].failed;
-                    button.className = (i === current ? 'is-current ' : '') + (failed ? 'is-failed' : (reached ? 'is-done' : ''));
-                    button.setAttribute('aria-current', i === current ? 'step' : 'false');
-                    button.querySelector('.mark').textContent = failed ? '✗' : (reached ? '✓' : (test.steps[i].index || '·'));
+                    mark(button, i === current, reached, reached && test.steps[i].failed, test.steps[i].index || '·');
                 });
+                var met = 0;
+                var proofs = els.steps.querySelectorAll('.assertion');
+                proofs.forEach(function (button) {
+                    var index = Number(button.dataset.momentIndex);
+                    var reached = index <= state.momentIndex;
+                    var failed = reached && test.moments[index].outcome === 'failed';
+                    met += reached && !failed ? 1 : 0;
+                    mark(button, index === state.momentIndex, reached, failed, '○');
+                });
+                els.assertionCount.textContent = proofs.length ? met + ' of ' + proofs.length + ' assertions met' : steps(test.totalSteps);
+            }
+
+            function mark(button, isCurrent, reached, failed, pending) {
+                button.classList.toggle('is-current', isCurrent);
+                button.classList.toggle('is-done', reached && !failed);
+                button.classList.toggle('is-failed', failed);
+                button.setAttribute('aria-current', isCurrent ? 'step' : 'false');
+                button.querySelector('.mark').textContent = failed ? '✗' : (reached ? '✓' : pending);
+            }
+
+            // Keep the outline's current line on screen. Beside the pinned
+            // player only: stacked below it, this would scroll the player away.
+            function followOutline() {
+                var current = els.steps.querySelector('.assertion.is-current') || els.steps.querySelector('.step.is-current');
+                if (current && getComputedStyle(document.getElementById('stage-wrap')).position === 'sticky') {
+                    current.parentElement.scrollIntoView({ block: 'nearest' });
+                }
             }
 
             function selectStep(event) {
@@ -730,18 +770,7 @@ final class ReportRenderer
                     + (data.tests.length > 1 ? ' · test ' + test.index + ' of ' + test.total : '')
                     + ' · ' + steps(test.totalSteps);
 
-                renderSteps(test);
-
-                // One thumbnail per change of picture among key moments;
-                // in-between frames are left to Play.
-                var lastSrc = null;
-                els.rail.innerHTML = test.moments.map(function (m, i) {
-                    if (m.key === false || m.src === lastSrc) {
-                        return '';
-                    }
-                    lastSrc = m.src;
-                    return '<img src="' + m.src + '" data-moment-index="' + i + '" alt="">';
-                }).join('');
+                renderOutline(test);
 
                 renderMoment();
             }
@@ -776,22 +805,9 @@ final class ReportRenderer
                     + (skipped > 100 ? ' · skipping ' + seconds(skipped) + ' with no change' : '');
                 renderProgress();
 
-                var current = null;
-                Array.prototype.forEach.call(els.rail.querySelectorAll('img'), function (img) {
-                    img.classList.remove('is-selected');
-                    if (Number(img.dataset.momentIndex) <= state.momentIndex) {
-                        current = img;
-                    }
-                });
-                if (current) {
-                    current.classList.add('is-selected');
-                    els.rail.scrollLeft = current.offsetLeft - els.rail.offsetLeft - els.rail.clientWidth / 2;
-                }
-
                 els.prev.disabled = state.momentIndex === 0 && state.testIndex === 0;
                 els.next.disabled = state.momentIndex === test.moments.length - 1 && state.testIndex === data.tests.length - 1;
 
-                renderAssertions(moment);
                 renderTrace(moment);
                 renderDiagnostics(test);
             }
@@ -832,18 +848,6 @@ final class ReportRenderer
                     floor = MIN_GESTURE_MS;
                 }
                 return Math.max(Math.min(realGapMs(test, index), MAX_HOLD_MS), floor) / playSpeed;
-            }
-
-            function renderAssertions(moment) {
-                if (!moment.assertions || !moment.assertions.length) {
-                    els.assertions.hidden = true;
-                    return;
-                }
-                els.assertions.hidden = false;
-                var items = moment.assertions.map(function (a) {
-                    return '<li><code>' + escapeHtml(a) + '</code></li>';
-                }).join('');
-                els.assertions.innerHTML = '<h2>Assertions</h2><ul>' + items + '</ul>';
             }
 
             function renderTrace(moment) {
@@ -889,6 +893,7 @@ final class ReportRenderer
                 if (next !== -1) {
                     state.momentIndex = next;
                     renderMoment();
+                    followOutline();
                     return true;
                 }
                 if (state.testIndex < data.tests.length - 1) {
@@ -903,6 +908,7 @@ final class ReportRenderer
                 if (previous !== -1) {
                     state.momentIndex = previous;
                     renderMoment();
+                    followOutline();
                     return true;
                 }
                 if (state.testIndex > 0) {
@@ -962,14 +968,16 @@ final class ReportRenderer
 
             els.filter.addEventListener('input', renderSidebar);
 
-            els.rail.addEventListener('click', function (event) {
-                var img = event.target.closest('[data-moment-index]');
-                if (img) {
+            function selectMoment(event) {
+                var target = event.target.closest('[data-moment-index]');
+                if (target) {
                     stopPlaying();
-                    state.momentIndex = Number(img.dataset.momentIndex);
+                    state.momentIndex = Number(target.dataset.momentIndex);
                     renderMoment();
                 }
-            });
+            }
+
+            els.steps.addEventListener('click', selectMoment);
 
             els.steps.addEventListener('click', selectStep);
             els.timeline.addEventListener('click', selectStep);
