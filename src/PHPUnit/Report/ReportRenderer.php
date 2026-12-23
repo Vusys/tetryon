@@ -317,9 +317,9 @@ final class ReportRenderer
             border-bottom: 1px solid var(--border);
         }
         header h1 { font-size: 16px; margin: 0; }
-        #summary { display: flex; align-items: center; gap: 10px; flex: 1; }
+        #summary { display: flex; align-items: center; gap: 10px; margin-left: auto; }
         .summary-count { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; white-space: nowrap; }
-        .summary-bar { display: flex; gap: 2px; flex: 1; height: 8px; }
+        .summary-bar { display: flex; gap: 2px; width: 160px; height: 6px; }
         .summary-seg { flex: 1; border-radius: 2px; background: var(--border); }
         .summary-seg.is-passed { background: var(--passed); }
         .summary-seg.is-failed { background: var(--failed); }
@@ -369,14 +369,12 @@ final class ReportRenderer
         .sidebar-row .row-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .sidebar-row .row-steps { flex-shrink: 0; color: var(--muted); font-size: 12px; }
         main { flex: 1; padding: 20px; min-width: 0; }
-        #test-title { margin: 0 0 4px; font-size: 18px; }
+        #test-title { margin: 0 0 2px; font-size: 22px; line-height: 1.3; }
         #test-meta { color: var(--muted); font-size: 13px; margin-bottom: 16px; }
         #stage-wrap { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-        #stage-header { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--border); }
-        #stage-header { gap: 16px; }
-        #caption { min-width: 0; }
+        #caption { flex: 1; min-width: 0; line-height: 1.6; }
         #step-title { font-weight: 600; }
-        #action { min-height: 1.5em; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+        #action { min-height: 1.5em; color: var(--muted); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
         #action.is-verified { color: var(--ink); }
         #action.is-passed { color: var(--passed); font-weight: 600; }
         #action.is-failed { color: var(--failed); font-weight: 600; }
@@ -387,17 +385,18 @@ final class ReportRenderer
         #theatre { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
         #stage-wrap { position: sticky; top: 12px; }
         @media (max-width: 1100px) { #theatre { grid-template-columns: minmax(0, 1fr); } #stage-wrap { position: static; } }
-        #timeline { display: flex; gap: min(3px, 0.3%); padding: 12px 16px; }
+        #timeline { display: flex; gap: min(3px, 0.3%); padding: 12px 16px 0; }
         #timeline button { flex-basis: 0; min-width: 0; overflow: hidden; padding: 0; border: none; background: none; color: var(--muted); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
         #timeline .track { display: block; height: 8px; border-radius: 4px; background: var(--border); overflow: hidden; }
         #timeline .fill { display: block; width: 0; height: 100%; background: var(--accent); }
         #timeline .is-failed .fill { background: var(--failed); }
-        #outline { padding: 4px 0; }
-        #outline h2 { margin: 0 0 8px; padding: 0 8px; color: var(--muted); font-size: 13px; font-weight: 400; }
+        #outline { padding: 12px 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
+        #outline h2 { display: flex; justify-content: space-between; margin: 0 0 8px; padding: 0 8px; font-size: 15px; }
+        #assertion-count { color: var(--muted); font-size: 13px; font-weight: 400; }
         #outline ol, #outline ul { margin: 0; padding: 0; list-style: none; }
         #outline li { scroll-margin: 80px 0; }
         #outline button { display: flex; gap: 8px; width: 100%; border: none; border-radius: 6px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
-        #outline button:hover { background: var(--panel); }
+        #outline button:hover { background: var(--paper); }
         #outline .mark { flex-shrink: 0; width: 1.4em; color: var(--muted); text-align: center; }
         #outline .label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
         #outline .step { padding: 7px 8px; font-weight: 600; }
@@ -409,11 +408,11 @@ final class ReportRenderer
         #outline .is-failed, #outline .is-failed .mark { color: var(--failed); }
         #outline .is-current { background: var(--accent-light); color: var(--ink); }
         #generator { position: sticky; bottom: 0; z-index: 1; background: var(--panel); padding: 8px 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
-        @media (max-width: 1100px) { #player { flex-direction: column; } #steps { width: auto; border-left: none; border-top: 1px solid var(--border); } }
-        #step-meta { flex-shrink: 0; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
-        #stage { display: flex; justify-content: center; padding: 16px; background: var(--paper); }
-        #stage-frame { position: relative; display: inline-block; line-height: 0; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; background-size: 100% 100%; }
-        #stage img { max-width: 100%; max-height: max(260px, calc(100vh - 410px)); display: block; }
+        #step-meta { flex-shrink: 0; color: var(--muted); font-size: 13px; line-height: 1.6; text-align: right; font-variant-numeric: tabular-nums; }
+        #step-time { color: var(--ink); }
+        #stage { display: flex; justify-content: center; background: var(--paper); border-bottom: 1px solid var(--border); }
+        #stage-frame { position: relative; display: inline-block; line-height: 0; overflow: hidden; background-size: 100% 100%; }
+        #stage img { max-width: 100%; max-height: max(260px, calc(100vh - 340px)); display: block; }
         #stage img.is-fading { animation: frame-in 180ms ease-out; }
         @keyframes frame-in { from { opacity: 0; } to { opacity: 1; } }
         #overlay { position: absolute; inset: 0; pointer-events: none; line-height: 1.3; }
@@ -422,7 +421,7 @@ final class ReportRenderer
         .gesture-options { position: absolute; margin: 4px 0 0; padding: 4px 0; list-style: none; min-width: 140px; max-height: 60%; overflow: hidden; background: #fff; color: #0f172a; border: 1px solid #94a3b8; border-radius: 6px; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25); font-size: 13px; }
         .gesture-options li { padding: 3px 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .gesture-options li.is-selected { background: #3b82f6; color: #fff; }
-        #nav { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); flex-wrap: wrap; }
+        #nav { display: flex; align-items: flex-start; gap: 16px; min-height: 92px; padding: 12px 16px; }
         #nav button, #nav select {
             padding: 6px 14px;
             border: 1px solid var(--border);
@@ -433,9 +432,14 @@ final class ReportRenderer
             cursor: pointer;
         }
         #nav button:disabled { opacity: 0.4; cursor: default; }
-        #play { min-width: 84px; }
-        #play[aria-pressed="true"] { background: var(--accent-light); border-color: var(--accent); }
-        #nav-controls { display: flex; gap: 8px; }
+        #nav #prev, #nav #next { width: 36px; height: 36px; padding: 0; }
+        #nav #speed { height: 36px; }
+        #nav #play { display: grid; place-items: center; width: 56px; height: 36px; padding: 0; border-color: var(--accent); background: var(--accent); color: var(--panel); }
+        #play svg { width: 16px; height: 16px; fill: currentColor; }
+        #play .pause, #play[aria-pressed="true"] .play { display: none; }
+        #play[aria-pressed="true"] .pause { display: block; }
+        #nav-controls { display: flex; flex-shrink: 0; align-items: center; gap: 6px; }
+        @media (max-width: 700px) { #nav { flex-wrap: wrap; } #caption { flex-basis: 100%; order: -1; } }
         @media (prefers-reduced-motion: reduce) { #stage img.is-fading, .gesture-ring, #action .wait-badge { animation: none; } }
         #trace, #diagnostics { margin-top: 16px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; }
         #trace h2, #diagnostics h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 10px; }
@@ -466,28 +470,29 @@ final class ReportRenderer
                 <div id="test-meta"></div>
                 <div id="theatre">
                 <div id="stage-wrap">
-                    <div id="stage-header">
-                        <div id="caption"><div id="step-title"></div><div id="action"></div></div>
-                        <span id="step-meta"></span>
-                    </div>
                     <div id="stage"><div id="stage-frame"><img id="stage-img" alt=""><div id="overlay"></div></div></div>
                     <div id="timeline" role="group" aria-label="Timeline"></div>
                     <div id="nav">
                         <div id="nav-controls">
-                            <button id="play" type="button" aria-pressed="false">&#9654; Play</button>
-                            <select id="speed" aria-label="Playback speed">
-                                <option value="0.5">0.5&times;</option>
-                                <option value="1" selected>1&times;</option>
-                                <option value="2">2&times;</option>
-                                <option value="4">4&times;</option>
-                            </select>
+                            <button id="prev" type="button" aria-label="Previous moment" title="Previous moment (←)">&larr;</button>
+                            <button id="play" type="button" aria-label="Play" title="Play or pause (Space)" aria-pressed="false">
+                                <svg class="play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2l10 6-10 6z"/></svg>
+                                <svg class="pause" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2h4v12H3zM9 2h4v12H9z"/></svg>
+                            </button>
+                            <button id="next" type="button" aria-label="Next moment" title="Next moment (→)">&rarr;</button>
                         </div>
-                        <button id="prev" type="button">&larr; Prev</button>
-                        <button id="next" type="button">Next &rarr;</button>
+                        <div id="caption"><div id="step-title"></div><div id="action"></div></div>
+                        <div id="step-meta"><div id="step-time"></div><div id="step-count"></div></div>
+                        <select id="speed" aria-label="Playback speed">
+                            <option value="0.5">0.5&times;</option>
+                            <option value="1" selected>1&times;</option>
+                            <option value="2">2&times;</option>
+                            <option value="4">4&times;</option>
+                        </select>
                     </div>
                 </div>
                 <section id="outline" aria-label="Steps and assertions">
-                    <h2 id="assertion-count"></h2>
+                    <h2>Steps <span id="assertion-count"></span></h2>
                     <ol id="steps"></ol>
                 </section>
                 </div>
@@ -530,7 +535,8 @@ final class ReportRenderer
                 steps: document.getElementById('steps'),
                 timeline: document.getElementById('timeline'),
                 generator: document.getElementById('generator'),
-                stepMeta: document.getElementById('step-meta'),
+                stepTime: document.getElementById('step-time'),
+                stepCount: document.getElementById('step-count'),
                 stageImg: document.getElementById('stage-img'),
                 stageFrame: document.getElementById('stage-frame'),
                 overlay: document.getElementById('overlay'),
@@ -634,7 +640,7 @@ final class ReportRenderer
                     met += reached && !failed ? 1 : 0;
                     mark(button, index === state.momentIndex, reached, failed, '○');
                 });
-                els.assertionCount.textContent = proofs.length ? met + ' of ' + proofs.length + ' assertions met' : steps(test.totalSteps);
+                els.assertionCount.textContent = proofs.length ? met + ' of ' + proofs.length + ' assertions met' : '';
             }
 
             function mark(button, isCurrent, reached, failed, pending) {
@@ -767,8 +773,7 @@ final class ReportRenderer
                 els.testTitle.textContent = test.title;
                 els.testMeta.textContent = (test.group && test.group.length ? test.group.join(' › ') + ' · ' : '')
                     + (test.passed ? 'Passed' : 'Failed')
-                    + (data.tests.length > 1 ? ' · test ' + test.index + ' of ' + test.total : '')
-                    + ' · ' + steps(test.totalSteps);
+                    + (data.tests.length > 1 ? ' · test ' + test.index + ' of ' + test.total : '');
 
                 renderOutline(test);
 
@@ -800,9 +805,9 @@ final class ReportRenderer
                 els.action.innerHTML = (moment.verified ? '<span class="verified-badge">✓</span>' : '')
                     + (moment.waiting ? '<span class="wait-badge"></span>' : '') + escapeHtml(actionText(moment));
                 var skipped = realGapMs(test, state.momentIndex) - holdMs(test, state.momentIndex) * playSpeed;
-                els.stepMeta.textContent = (moment.stepIndex ? 'step ' + moment.stepIndex + ' of ' + moment.totalSteps + ' · ' : '')
-                    + seconds(moment.atMs - step.startMs) + ' / ' + seconds(step.endMs - step.startMs)
-                    + (skipped > 100 ? ' · skipping ' + seconds(skipped) + ' with no change' : '');
+                els.stepTime.textContent = seconds(moment.atMs - step.startMs) + ' / ' + seconds(step.endMs - step.startMs);
+                els.stepCount.textContent = skipped > 100 ? 'skipping ' + seconds(skipped)
+                    : (moment.stepIndex ? 'step ' + moment.stepIndex + ' of ' + moment.totalSteps : '');
                 renderProgress();
 
                 els.prev.disabled = state.momentIndex === 0 && state.testIndex === 0;
@@ -931,7 +936,6 @@ final class ReportRenderer
                     playing = false;
                     renderProgress();
                 }
-                els.play.innerHTML = '&#9654; Play';
                 els.play.setAttribute('aria-pressed', 'false');
             }
 
@@ -944,7 +948,6 @@ final class ReportRenderer
             }
 
             function startPlaying() {
-                els.play.innerHTML = '&#10074;&#10074; Pause';
                 els.play.setAttribute('aria-pressed', 'true');
                 playing = true;
                 renderProgress();
