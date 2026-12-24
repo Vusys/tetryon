@@ -248,7 +248,7 @@ final class BrowserRecordingTest extends TestCase
     {
         $browser = $this->recordingBrowser('/recording.html');
         $browser->evaluate('document.body.insertAdjacentHTML("beforeend",'
-            .' `<p hidden>Total: 42</p><p id="total" style="margin:0"><b>Total</b>: 42 items</p><p id="caps" style="text-transform:uppercase">loud words</p><p style="margin-top:3000px">Far below</p>`)');
+            .' `<p hidden>Total: 42</p><p id="total" style="margin:0"><b>Total</b>: 42 items</p><p id="caps" style="text-transform:uppercase">loud words</p><div id="tall" style="height:3000px"></div><p>Far below</p>`)');
         $rect = static fn (string $id): string => "(() => { const r = document.getElementById('{$id}').getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join() })()";
         $total = $browser->evaluate($rect('total'));
         $colour = $browser->evaluate($rect('colour'));
@@ -257,6 +257,7 @@ final class BrowserRecordingTest extends TestCase
             ->assertSee('Total: 42')
             ->assertSee('LOUD')
             ->assertSelected('Colour', 'Red')
+            ->assertVisible('#tall')
             ->assertSee('Far below')
             ->assertPathIs('/recording.html')
             ->assertDontSee('Nowhere');
@@ -272,9 +273,11 @@ final class BrowserRecordingTest extends TestCase
         self::assertSame($total, $box($marks[1]));
         self::assertGreaterThan(0, $marks[2]['w']);
         self::assertSame($colour, $box($marks[3]));
+        // Bigger than the view, so its middle is out of sight but it isn't.
+        self::assertEqualsWithDelta(3000, $marks[4]['h'], 1);
         self::assertSame(
             ['On the page, outside this view', 'Address: /recording.html', 'Not on the page: "Nowhere"'],
-            array_column(array_slice($marks, 4, 3), 'note'),
+            array_column(array_slice($marks, 5, 3), 'note'),
         );
     }
 
@@ -370,7 +373,7 @@ final class BrowserRecordingTest extends TestCase
     private function recordingBrowser(string $path): Browser
     {
         $configuration = $this->startBrowser(timeout: 2000);
-        $this->driver?->navigate($configuration->baseUrl.$path);
+        $this->driver->navigate($configuration->baseUrl.$path);
 
         return new Browser($this->driver ?? self::fail('Driver did not start.'), $configuration)->recording();
     }

@@ -62,9 +62,12 @@ final readonly class Browser
 
     /**
      * Where a proof is on the page, for the report to mark out. `seen` is false
-     * when the box is scrolled away, clipped, or covered by something else.
+     * when the box is scrolled away, clipped, or covered by something else,
+     * judged at the middle of the part inside the viewport.
      */
-    private const string BOX_SCRIPT = 'const box = (b, el) => { const hit = el.getRootNode().elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);'
+    private const string BOX_SCRIPT = 'const box = (b, el) => { const middle = (from, to, size) => (Math.max(from, 0) + Math.min(to, size)) / 2;'
+        .' const inside = b.right > 0 && b.bottom > 0 && b.x < innerWidth && b.y < innerHeight;'
+        .' const hit = inside && el.getRootNode().elementFromPoint(middle(b.x, b.right, innerWidth), middle(b.y, b.bottom, innerHeight));'
         .' return { x: b.x, y: b.y, w: b.width, h: b.height, vw: innerWidth, vh: innerHeight,'
         .' seen: !!hit && (el.contains(hit) || hit.contains(el)) }; };';
 
