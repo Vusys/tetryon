@@ -57,8 +57,44 @@ final readonly class Browser
         .' const field = ["input", "select", "textarea"].includes(this.tagName.toLowerCase());'
         .' const name = clean(this.getAttribute("aria-label")) || clean(this.labels && this.labels[0] ? this.labels[0].innerText : "")'
         .' || clean(this.getAttribute("placeholder")) || clean(this.getAttribute("title"))'
-        .' || (field ? "" : clean(this.innerText)) || clean(this.getAttribute("name"));'
+        .' || (field ? "" : clean(this.innerText)) || (["checkbox", "radio"].includes(this.type) ? clean(this.value) : "") || clean(this.getAttribute("name"));'
         .' return name.length > 40 ? name.slice(0, 39) + "…" : name; }';
+
+    /**
+     * Where a proof is on the page, for the report to mark out. `seen` is false
+     * when the box is scrolled away, clipped, or covered by something else,
+     * judged at the middle of the part inside the viewport.
+     */
+    private const string BOX_SCRIPT = 'const box = (b, el) => { const middle = (from, to, size) => (Math.max(from, 0) + Math.min(to, size)) / 2;'
+        .' const inside = b.right > 0 && b.bottom > 0 && b.x < innerWidth && b.y < innerHeight;'
+        .' const hit = inside && el.getRootNode().elementFromPoint(middle(b.x, b.right, innerWidth), middle(b.y, b.bottom, innerHeight));'
+        .' return { x: b.x, y: b.y, w: b.width, h: b.height, vw: innerWidth, vh: innerHeight,'
+        .' seen: !!hit && (el.contains(hit) || hit.contains(el)) }; };';
+
+    /** The element itself, or its label when a styled control hides the real one. */
+    private const string ELEMENT_BOX_SCRIPT = 'function(){ '.self::BOX_SCRIPT
+        .' const el = [this, ...(this.labels || [])].find((e) => e.getBoundingClientRect().width > 0 && getComputedStyle(e).opacity !== "0");'
+        .' return el ? JSON.stringify(box(el.getBoundingClientRect(), el)) : null; }';
+
+    /**
+     * The first occurrence of $text that can be seen, or failing that the
+     * first there is. Goes down only into elements whose text has it, to the
+     * smallest one, then to the words themselves when one text node has them all.
+     */
+    private const string TEXT_BOX_BODY = self::BOX_SCRIPT
+        .' const words = (el) => { const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let node;'
+        .'  while (node = walker.nextNode()) { const at = node.data.toLowerCase().indexOf(text.toLowerCase());'
+        .'   if (at !== -1 && at + text.length <= node.length) { const range = document.createRange();'
+        .'    range.setStart(node, at); range.setEnd(node, at + text.length); return range.getBoundingClientRect(); } }'
+        .'  return el.getBoundingClientRect(); };'
+        .' let first = null;'
+        .' const search = (el) => { if (!(el.innerText || "").includes(text) || !el.checkVisibility({ visibilityProperty: true })) return null;'
+        .'  let inside = false; for (const child of el.children) { const found = search(child); if (found && found.seen) return found; inside = inside || !!found; }'
+        .'  if (inside) return first; const found = box(words(el), el); first = first || found; return found; };'
+        .' const roots = [r]; for (const root of roots) {'
+        .'  for (const el of root === r ? [r] : root.children) { const found = search(el); if (found && found.seen) return JSON.stringify(found); }'
+        .'  for (const el of root.querySelectorAll("*")) { if (el.shadowRoot) roots.push(el.shadowRoot); } }'
+        .' return first ? JSON.stringify(first) : null;';
 
     private const string SET_PICKER_VALUE_SCRIPT = 'function(value){ this.value = value;'
         .' this.dispatchEvent(new Event("input", { bubbles: true }));'
@@ -294,44 +330,99 @@ final readonly class Browser
         return $this;
     }
 
-    private function logAssertion(string $description, ?string $caption = null): void
-    {
-        $this->assertionLog->record($description);
-        $this->recording->captureAssertion($description, $caption);
-    }
-
     /**
-     * Run a PHPUnit assertion, capturing its outcome into the recording
-     * either way: a failure moment captioned with $description if it throws
-     * (rethrown afterwards), or a self-captioned proof moment if it passes.
-     * Every assertX() method funnels through this so a failure is never the
-     * one moment the report has nothing to show for.
+     * Wait for $holds, then run the PHPUnit assertion, capturing its outcome
+     * into the recording either way: a failure moment captioned with what was
+     * expected if it throws (rethrown afterwards), or a self-captioned proof moment if it
+     * passes. Every assertX() method funnels through this so a failure is
+     * never the one moment the report has nothing to show for.
      *
-     * $target and $phrase give the proof a caption a person can read when
-     * $target is a selector: $phrase given the element's own name, e.g.
-     * `“Minimum” is "1"` for `assertValue("[data-option-field=min]", "1")`.
-     * The exact call still heads the moment's assertions list. $caption,
-     * when given, is used as it is (an assertion's own label).
+     * $phrase is the proof in plain English, with `{name}` standing for the
+     * element $target resolves to: `{name} is "1"` becomes `“Minimum” is "1"`.
+     * $label replaces it outright. The exact $call still heads the moment's
+     * assertions list.
      *
+     * $mark says what the report marks out as the proof; without one it is the
+     * element $target resolves to. Called only while recording.
+     *
+     * @param  (callable(): bool)|null  $holds  null to assert at once, without waiting
      * @param  callable(): mixed  $assert
-     * @param  (callable(string): string)|null  $phrase
+     * @param  (callable(): (array<string, mixed>|null))|null  $mark
      */
-    private function verifyAssertion(callable $assert, string $description, ?string $target = null, ?callable $phrase = null, ?string $caption = null): void
+    private function prove(?callable $holds, callable $assert, string $call, string $phrase, ?string $target = null, ?string $label = null, ?callable $mark = null): void
     {
+        if ($holds !== null) {
+            $waitingFor = strtr($phrase, ['{name}' => $this->quoteName($target ?? '')]);
+            $this->recording->waiting($label === null ? 'Waiting until '.lcfirst($waitingFor) : "Waiting for: {$label}");
+            $this->wait($this->configuration->timeouts->assertion, $holds);
+        }
+
         try {
             $assert();
         } catch (Throwable $e) {
-            $this->recording->captureFailure($e, $description);
+            $this->recording->captureFailure($e, 'Expected: '.($label ?? strtr($phrase, ['{name}' => $this->quoteName($target ?? '')])), $call);
 
             throw $e;
         }
 
-        $name = $target === null ? null : $this->nameOf($target);
-        if ($name !== null && $phrase !== null) {
-            $caption = $phrase('“'.$name.'”');
+        $this->assertionLog->record($call);
+        $this->recording->captureAssertion($call, $label ?? strtr($phrase, [
+            '{name}' => $target === null ? '' : $this->quoteName($this->nameOf($target) ?? $target),
+        ]), $mark ?? ($target === null ? null : fn (): ?array => $this->elementMark($target)));
+    }
+
+    /** @return array<string, mixed>|null */
+    private function elementMark(string $target): ?array
+    {
+        $element = $this->resolveNow($target);
+
+        return $element instanceof ElementReference
+            ? $this->boxMark($this->driver->callFunctionOn($element, self::ELEMENT_BOX_SCRIPT))
+            : null;
+    }
+
+    /** @return array<string, mixed>|null */
+    private function textMark(string $text): ?array
+    {
+        return $this->boxMark($this->scope instanceof ElementReference
+            ? $this->driver->callFunctionOn($this->scope, 'function(text){ const r = this; '.self::TEXT_BOX_BODY.' }', $text)
+            : $this->driver->evaluateScript('(function(text){ const r = document.body; '.self::TEXT_BOX_BODY.' })('.json_encode($text, JSON_THROW_ON_ERROR).')'));
+    }
+
+    /**
+     * A measured box as a mark, or a note when a screenshot can't show it.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function boxMark(mixed $json): ?array
+    {
+        $box = is_string($json) ? json_decode($json, true) : null;
+        if (! is_array($box)) {
+            return null;
         }
 
-        $this->logAssertion($description, $caption);
+        /** @var array<string, mixed> $box */
+        return $box['seen'] === true ? ['proof' => true, ...$box] : $this->noteMark('On the page, outside this view');
+    }
+
+    /**
+     * For a proof with no place on the page: its address, or what isn't there.
+     *
+     * @return array{proof: true, note: string}
+     */
+    private function noteMark(string $note): array
+    {
+        return ['proof' => true, 'note' => $note];
+    }
+
+    private function quoteName(string $name): string
+    {
+        // A test id reads as words: `@save-button` → “save button”.
+        if (preg_match('/^@[\w-]+$/', $name) === 1) {
+            $name = strtr(substr($name, 1), '-_', '  ');
+        }
+
+        return "“{$name}”";
     }
 
     /**
@@ -380,6 +471,7 @@ final readonly class Browser
 
     public function visit(string $pathOrUrl): self
     {
+        $this->recording->doing("Open {$pathOrUrl}");
         $this->driver->navigate($this->configuration->resolveUrl($pathOrUrl));
 
         return $this;
@@ -410,7 +502,7 @@ final readonly class Browser
 
     public function click(string $target): self
     {
-        $this->driver->clickElement($this->actionable($target, self::RESOLVE_INTERACTIVE));
+        $this->driver->clickElement($this->actionable($target, 'Click {name}', mode: self::RESOLVE_INTERACTIVE));
 
         return $this;
     }
@@ -422,7 +514,7 @@ final readonly class Browser
      */
     public function press(string $button): self
     {
-        $this->driver->clickElement($this->actionable($button, self::RESOLVE_PRESSABLE));
+        $this->driver->clickElement($this->actionable($button, 'Press {name}', mode: self::RESOLVE_PRESSABLE));
 
         return $this;
     }
@@ -457,21 +549,23 @@ final readonly class Browser
 
     public function doubleClick(string $target): self
     {
-        $this->driver->doubleClickElement($this->actionable($target, self::RESOLVE_INTERACTIVE));
+        $this->driver->doubleClickElement($this->actionable($target, 'Double-click {name}', mode: self::RESOLVE_INTERACTIVE));
 
         return $this;
     }
 
     public function rightClick(string $target): self
     {
-        $this->driver->rightClickElement($this->actionable($target, self::RESOLVE_INTERACTIVE));
+        $this->driver->rightClickElement($this->actionable($target, 'Right-click {name}', mode: self::RESOLVE_INTERACTIVE));
 
         return $this;
     }
 
     public function hover(string $target): self
     {
-        $this->driver->hoverElement($this->resolveWaiting($target));
+        $element = $this->resolveWaiting($target);
+        $this->recordGesture($element, $target, 'Hover over {name}');
+        $this->driver->hoverElement($element);
 
         return $this;
     }
@@ -513,6 +607,7 @@ final readonly class Browser
 
     public function pressKey(string $key): self
     {
+        $this->recording->doing("Press the {$key} key");
         $this->driver->pressKeys($key);
 
         return $this;
@@ -550,7 +645,7 @@ final readonly class Browser
      */
     public function drag(string $source, string $target): self
     {
-        $from = $this->actionable($source);
+        $from = $this->actionable($source, 'Drag {name} onto '.$this->quoteName($target));
         $onto = $this->resolveWaiting($target);
 
         if (! $this->driver->dragHtml5($from, $onto)) {
@@ -565,7 +660,7 @@ final readonly class Browser
      */
     public function dragTo(string $source, int $x, int $y): self
     {
-        $this->driver->dragElementTo($this->actionable($source), $x, $y);
+        $this->driver->dragElementTo($this->actionable($source, 'Drag {name}'), $x, $y);
 
         return $this;
     }
@@ -592,28 +687,30 @@ final readonly class Browser
 
     private function dragBy(string $source, int $dx, int $dy): self
     {
-        $this->driver->dragElementBy($this->actionable($source), $dx, $dy);
+        $this->driver->dragElementBy($this->actionable($source, 'Drag {name}'), $dx, $dy);
 
         return $this;
     }
 
     public function choose(string $field, string $value): self
     {
-        $this->driver->clickElement($this->actionable($this->radioSelector($field, $value)));
+        $this->driver->clickElement($this->actionable($this->radioSelector($field, $value), 'Choose {value} for '.$this->quoteName($field), $value));
 
         return $this;
     }
 
     public function upload(string $field, string $path): self
     {
-        $this->driver->setFiles($this->resolveWaiting($field), $path);
+        $element = $this->resolveWaiting($field);
+        $this->recordGesture($element, $field, 'Attach {value} to {name}', basename($path));
+        $this->driver->setFiles($element, $path);
 
         return $this;
     }
 
     public function fill(string $field, string $value): self
     {
-        [$element, $info] = $this->textControl('fill', $field);
+        [$element, $info] = $this->textControl('fill', $field, 'Fill {name} with {value}', $value);
 
         // Firefox draws these as segmented pickers that drop typed text, which
         // would leave the field silently empty. Set the value as a picker
@@ -635,7 +732,7 @@ final readonly class Browser
 
     public function type(string $field, string $value): self
     {
-        [$element] = $this->textControl('type', $field);
+        [$element] = $this->textControl('type', $field, 'Type {value} into {name}', $value);
         $this->driver->typeInto($element, $value);
 
         return $this;
@@ -643,7 +740,7 @@ final readonly class Browser
 
     public function clear(string $field): self
     {
-        [$element, $info] = $this->textControl('clear', $field);
+        [$element, $info] = $this->textControl('clear', $field, 'Clear {name}');
         $this->driver->callFunctionOn($element, $this->clearTextScript($info));
 
         return $this;
@@ -687,14 +784,14 @@ final readonly class Browser
 
     public function check(string $field): self
     {
-        $this->driver->callFunctionOn($this->checkable('check', $field), 'function(){ if (!this.checked) this.click(); }');
+        $this->driver->callFunctionOn($this->checkable('check', $field, 'Tick {name}'), 'function(){ if (!this.checked) this.click(); }');
 
         return $this;
     }
 
     public function uncheck(string $field): self
     {
-        $this->driver->callFunctionOn($this->checkable('uncheck', $field), 'function(){ if (this.checked) this.click(); }');
+        $this->driver->callFunctionOn($this->checkable('uncheck', $field, 'Untick {name}'), 'function(){ if (this.checked) this.click(); }');
 
         return $this;
     }
@@ -826,16 +923,18 @@ final readonly class Browser
      * destructive confirmation is often the thing worth testing. Runs after the
      * action, on the dialog the arranged answer already closed.
      */
-    public function assertDialogMessage(string $expected): self
+    public function assertDialogMessage(string $expected, ?string $label = null): self
     {
-        $this->retry(fn (): bool => str_contains($this->dialogMessage() ?? '', $expected));
-        $this->verifyAssertion(
+        $this->prove(
+            fn (): bool => str_contains($this->dialogMessage() ?? '', $expected),
             fn () => Assert::assertStringContainsString(
                 $expected,
                 $this->dialogMessage() ?? '',
                 'The last dialog did not say what was expected.',
             ),
             "assertDialogMessage(\"{$expected}\")",
+            "The dialog says \"{$expected}\"",
+            label: $label,
         );
 
         return $this;
@@ -922,6 +1021,7 @@ final readonly class Browser
             $this->configuration->timeouts->default,
             fn (): bool => str_contains($this->visibleText(), $text),
             "Timed out waiting to see \"{$text}\".",
+            "Waiting until \"{$text}\" is shown",
         );
     }
 
@@ -931,6 +1031,7 @@ final readonly class Browser
             $this->configuration->timeouts->default,
             fn (): bool => ! str_contains($this->visibleText(), $text),
             "Timed out waiting for \"{$text}\" to disappear.",
+            "Waiting until \"{$text}\" is gone",
         );
     }
 
@@ -940,6 +1041,7 @@ final readonly class Browser
             $this->configuration->timeouts->navigation,
             fn (): bool => $this->currentPath() === $path,
             "Timed out waiting for the path to become \"{$path}\".",
+            "Waiting until the page is {$path}",
         );
     }
 
@@ -951,20 +1053,23 @@ final readonly class Browser
             $this->configuration->timeouts->navigation,
             fn (): bool => $this->currentUrl() === $expected,
             "Timed out waiting for the URL to become \"{$expected}\".",
+            "Waiting until the address is {$url}",
         );
     }
 
     /**
      * Poll a JavaScript expression until it evaluates truthy — for page state
      * the DOM doesn't render as text (store readiness, a derived flag, a chart
-     * library's data). Built on {@see evaluate()}; promises are awaited.
+     * library's data). Built on {@see evaluate()}; promises are awaited. $label
+     * is what the recording calls the wait, in place of the script.
      */
-    public function waitForExpression(string $expression, ?int $timeoutMs = null): self
+    public function waitForExpression(string $expression, ?int $timeoutMs = null, ?string $label = null): self
     {
         return $this->awaitOrThrow(
             $timeoutMs ?? $this->configuration->timeouts->default,
             fn (): bool => (bool) $this->evaluate($expression),
             "Timed out waiting for the expression to become truthy: {$expression}",
+            $label === null ? 'Waiting for a condition on the page' : "Waiting for: {$label}",
         );
     }
 
@@ -1023,109 +1128,133 @@ final readonly class Browser
 
     // ── Assertions (retry until they pass or the timeout elapses) ───────────
 
-    public function assertSee(string $text): self
+    public function assertSee(string $text, ?string $label = null): self
     {
-        $this->retry(fn (): bool => str_contains($this->visibleText(), $text));
-        $this->verifyAssertion(
+        $this->prove(
+            fn (): bool => str_contains($this->visibleText(), $text),
             fn () => Assert::assertStringContainsString($text, $this->visibleText(), "Expected to see \"{$text}\" on the page."),
             "assertSee(\"{$text}\")",
+            "\"{$text}\" is shown",
+            label: $label,
+            mark: fn (): ?array => $this->textMark($text),
         );
 
         return $this;
     }
 
-    public function assertDontSee(string $text): self
+    public function assertDontSee(string $text, ?string $label = null): self
     {
-        $this->retry(fn (): bool => ! str_contains($this->visibleText(), $text));
-        $this->verifyAssertion(
+        $this->prove(
+            fn (): bool => ! str_contains($this->visibleText(), $text),
             fn () => Assert::assertStringNotContainsString($text, $this->visibleText(), "Did not expect to see \"{$text}\" on the page."),
             "assertDontSee(\"{$text}\")",
+            "\"{$text}\" is not shown",
+            label: $label,
+            mark: fn (): array => $this->noteMark("Not on the page: \"{$text}\""),
         );
 
         return $this;
     }
 
-    public function assertUrlIs(string $url): self
+    public function assertUrlIs(string $url, ?string $label = null): self
     {
         $expected = $this->configuration->resolveUrl($url);
-        $this->retry(fn (): bool => $this->currentUrl() === $expected);
-        $this->verifyAssertion(
+        $this->prove(
+            fn (): bool => $this->currentUrl() === $expected,
             fn () => Assert::assertSame($expected, $this->currentUrl()),
             "assertUrlIs(\"{$url}\")",
+            "The address is {$url}",
+            label: $label,
+            mark: fn (): array => $this->noteMark("Address: {$expected}"),
         );
 
         return $this;
     }
 
-    public function assertPathIs(string $path): self
+    public function assertPathIs(string $path, ?string $label = null): self
     {
-        $this->retry(fn (): bool => $this->currentPath() === $path);
-        $this->verifyAssertion(
+        $this->prove(
+            fn (): bool => $this->currentPath() === $path,
             fn () => Assert::assertSame($path, $this->currentPath()),
             "assertPathIs(\"{$path}\")",
+            "The page is {$path}",
+            label: $label,
+            mark: fn (): array => $this->noteMark("Address: {$path}"),
         );
 
         return $this;
     }
 
-    public function assertTitleIs(string $title): self
+    public function assertTitleIs(string $title, ?string $label = null): self
     {
-        $this->retry(fn (): bool => $this->title() === $title);
-        $this->verifyAssertion(
+        $this->prove(
+            fn (): bool => $this->title() === $title,
             fn () => Assert::assertSame($title, $this->title()),
             "assertTitleIs(\"{$title}\")",
+            "The page is titled \"{$title}\"",
+            label: $label,
+            mark: fn (): array => $this->noteMark("Tab title: {$title}"),
         );
 
         return $this;
     }
 
-    public function assertValue(string $field, string $expected): self
+    public function assertValue(string $field, string $expected, ?string $label = null): self
     {
-        $this->retry(fn (): bool => $this->value($field) === $expected);
-        $this->verifyAssertion(
+        $this->prove(
+            fn (): bool => $this->value($field) === $expected,
             fn () => Assert::assertSame($expected, $this->value($field), "Field \"{$field}\" had an unexpected value."),
             "assertValue(\"{$field}\", \"{$expected}\")",
+            "{name} is \"{$expected}\"",
             $field,
-            fn (string $name): string => "{$name} is \"{$expected}\"",
+            label: $label,
         );
 
         return $this;
     }
 
-    public function assertVisible(string $target): self
+    public function assertVisible(string $target, ?string $label = null): self
     {
-        $this->retry(fn (): bool => $this->isVisibleNow($target));
-        $this->verifyAssertion(
+        $this->prove(
+            fn (): bool => $this->isVisibleNow($target),
             fn () => Assert::assertTrue($this->isVisibleNow($target), "Expected \"{$target}\" to be visible."),
             "assertVisible(\"{$target}\")",
+            '{name} is visible',
             $target,
-            fn (string $name): string => "{$name} is visible",
+            label: $label,
         );
 
         return $this;
     }
 
-    public function assertMissing(string $target): self
+    public function assertMissing(string $target, ?string $label = null): self
     {
-        $this->retry(fn (): bool => ! $this->isVisibleNow($target));
-        $this->verifyAssertion(
+        $this->prove(
+            fn (): bool => ! $this->isVisibleNow($target),
             fn () => Assert::assertFalse($this->isVisibleNow($target), "Expected \"{$target}\" to be missing or hidden."),
             "assertMissing(\"{$target}\")",
+            '{name} is not visible',
+            $target,
+            label: $label,
+            mark: fn (): array => $this->noteMark("Not visible: {$this->quoteName($target)}"),
         );
 
         return $this;
     }
 
-    public function assertTextNear(string $near, string $text): self
+    public function assertTextNear(string $near, string $text, ?string $label = null): self
     {
         $script = $this->textNearScript($near, $text);
-        $this->retry(fn (): bool => $this->driver->evaluateScript($script) === true);
-        $this->verifyAssertion(
+        $this->prove(
+            fn (): bool => $this->driver->evaluateScript($script) === true,
             fn () => Assert::assertTrue(
                 $this->driver->evaluateScript($script) === true,
                 "Expected to see \"{$text}\" near \"{$near}\".",
             ),
             "assertTextNear(\"{$near}\", \"{$text}\")",
+            "\"{$text}\" is shown near \"{$near}\"",
+            label: $label,
+            mark: fn (): ?array => $this->textMark($text),
         );
 
         return $this;
@@ -1133,141 +1262,155 @@ final readonly class Browser
 
     // ── Form-control state assertions (retry until they pass) ───────────────
 
-    public function assertChecked(string $target): self
+    public function assertChecked(string $target, ?string $label = null): self
     {
-        $this->retry(fn (): bool => $this->isChecked($target));
-        $this->verifyAssertion(
+        $this->prove(
+            fn (): bool => $this->isChecked($target),
             fn () => Assert::assertTrue($this->isChecked($target), "Expected \"{$target}\" to be checked."),
             "assertChecked(\"{$target}\")",
+            '{name} is checked',
             $target,
-            fn (string $name): string => "{$name} is checked",
+            label: $label,
         );
 
         return $this;
     }
 
-    public function assertNotChecked(string $target): self
+    public function assertNotChecked(string $target, ?string $label = null): self
     {
-        $this->retry(fn (): bool => ! $this->isChecked($target));
-        $this->verifyAssertion(
+        $this->prove(
+            fn (): bool => ! $this->isChecked($target),
             fn () => Assert::assertFalse($this->isChecked($target), "Expected \"{$target}\" not to be checked."),
             "assertNotChecked(\"{$target}\")",
+            '{name} is not checked',
             $target,
-            fn (string $name): string => "{$name} is not checked",
+            label: $label,
         );
 
         return $this;
     }
 
-    public function assertFocused(string $target): self
+    public function assertFocused(string $target, ?string $label = null): self
     {
-        $this->retry(fn (): bool => $this->isFocused($target));
-        $this->verifyAssertion(
+        $this->prove(
+            fn (): bool => $this->isFocused($target),
             fn () => Assert::assertTrue($this->isFocused($target), "Expected \"{$target}\" to be focused."),
             "assertFocused(\"{$target}\")",
+            '{name} has focus',
             $target,
-            fn (string $name): string => "{$name} has focus",
+            label: $label,
         );
 
         return $this;
     }
 
-    public function assertNotFocused(string $target): self
+    public function assertNotFocused(string $target, ?string $label = null): self
     {
-        $this->retry(fn (): bool => ! $this->isFocused($target));
-        $this->verifyAssertion(
+        $this->prove(
+            fn (): bool => ! $this->isFocused($target),
             fn () => Assert::assertFalse($this->isFocused($target), "Expected \"{$target}\" not to be focused."),
             "assertNotFocused(\"{$target}\")",
+            '{name} does not have focus',
             $target,
-            fn (string $name): string => "{$name} does not have focus",
+            label: $label,
         );
 
         return $this;
     }
 
-    public function assertRadioSelected(string $field, string $value): self
+    public function assertRadioSelected(string $field, string $value, ?string $label = null): self
     {
-        return $this->assertChecked($this->radioSelector($field, $value));
+        return $this->assertChecked($this->radioSelector($field, $value), $label);
     }
 
-    public function assertRadioNotSelected(string $field, string $value): self
+    public function assertRadioNotSelected(string $field, string $value, ?string $label = null): self
     {
-        return $this->assertNotChecked($this->radioSelector($field, $value));
+        return $this->assertNotChecked($this->radioSelector($field, $value), $label);
     }
 
-    public function assertSelected(string $field, string $value): self
+    public function assertSelected(string $field, string $value, ?string $label = null): self
     {
-        $this->retry(fn (): bool => $this->selected($field) === $value);
-        $this->verifyAssertion(
+        $this->prove(
+            fn (): bool => $this->selected($field) === $value,
             fn () => Assert::assertSame($value, $this->selected($field), "Expected \"{$field}\" to have \"{$value}\" selected."),
             "assertSelected(\"{$field}\", \"{$value}\")",
+            "{name} has \"{$value}\" selected",
             $field,
-            fn (string $name): string => "{$name} has \"{$value}\" selected",
+            label: $label,
         );
 
         return $this;
     }
 
-    public function assertNotSelected(string $field, string $value): self
+    public function assertNotSelected(string $field, string $value, ?string $label = null): self
     {
-        $this->retry(fn (): bool => $this->selected($field) !== $value);
-        $this->verifyAssertion(
+        $this->prove(
+            fn (): bool => $this->selected($field) !== $value,
             fn () => Assert::assertNotSame($value, $this->selected($field), "Expected \"{$field}\" not to have \"{$value}\" selected."),
             "assertNotSelected(\"{$field}\", \"{$value}\")",
+            "{name} does not have \"{$value}\" selected",
             $field,
-            fn (string $name): string => "{$name} does not have \"{$value}\" selected",
+            label: $label,
         );
 
         return $this;
     }
 
-    public function assertEnabled(string $target): self
+    public function assertEnabled(string $target, ?string $label = null): self
     {
-        $this->retry(fn (): bool => ! $this->isDisabled($target));
-        $this->verifyAssertion(
+        $this->prove(
+            fn (): bool => ! $this->isDisabled($target),
             fn () => Assert::assertFalse($this->isDisabled($target), "Expected \"{$target}\" to be enabled."),
             "assertEnabled(\"{$target}\")",
+            '{name} is enabled',
             $target,
-            fn (string $name): string => "{$name} is enabled",
+            label: $label,
         );
 
         return $this;
     }
 
-    public function assertDisabled(string $target): self
+    public function assertDisabled(string $target, ?string $label = null): self
     {
-        $this->retry(fn (): bool => $this->isDisabled($target));
-        $this->verifyAssertion(
+        $this->prove(
+            fn (): bool => $this->isDisabled($target),
             fn () => Assert::assertTrue($this->isDisabled($target), "Expected \"{$target}\" to be disabled."),
             "assertDisabled(\"{$target}\")",
+            '{name} is disabled',
             $target,
-            fn (string $name): string => "{$name} is disabled",
+            label: $label,
         );
 
         return $this;
     }
 
-    public function assertAttribute(string $target, string $name, string $expected): self
+    public function assertAttribute(string $target, string $name, string $expected, ?string $label = null): self
     {
-        $this->retry(fn (): bool => $this->attribute($target, $name) === $expected);
-        $this->verifyAssertion(
+        $this->prove(
+            fn (): bool => $this->attribute($target, $name) === $expected,
             fn () => Assert::assertSame($expected, $this->attribute($target, $name), "Attribute \"{$name}\" of \"{$target}\" had an unexpected value."),
             "assertAttribute(\"{$target}\", \"{$name}\", \"{$expected}\")",
+            "{name} has {$name} \"{$expected}\"",
+            $target,
+            label: $label,
         );
 
         return $this;
     }
 
-    public function assertAttributeContains(string $target, string $name, string $needle): self
+    public function assertAttributeContains(string $target, string $name, string $needle, ?string $label = null): self
     {
-        $this->retry(fn (): bool => str_contains($this->attribute($target, $name) ?? '', $needle));
-        $this->verifyAssertion(
+        $this->prove(
+            fn (): bool => str_contains($this->attribute($target, $name) ?? '', $needle),
             fn () => Assert::assertStringContainsString(
                 $needle,
                 $this->attribute($target, $name) ?? '',
                 "Attribute \"{$name}\" of \"{$target}\" did not contain \"{$needle}\".",
             ),
             "assertAttributeContains(\"{$target}\", \"{$name}\", \"{$needle}\")",
+            "{name} has {$name} containing \"{$needle}\"",
+            $target,
+            label: $label,
         );
 
         return $this;
@@ -1283,14 +1426,15 @@ final readonly class Browser
      */
     public function assertExpression(string $expression, string $message = '', ?string $label = null): self
     {
-        $this->retry(fn (): bool => (bool) $this->evaluate($expression));
-        $this->verifyAssertion(
+        $this->prove(
+            fn (): bool => (bool) $this->evaluate($expression),
             fn () => Assert::assertTrue(
                 (bool) $this->evaluate($expression),
                 $message !== '' ? $message : "Expected this expression to be truthy: {$expression}",
             ),
             "assertExpression(\"{$expression}\")",
-            caption: $label,
+            'A condition on the page holds',
+            label: $label,
         );
 
         return $this;
@@ -1304,15 +1448,16 @@ final readonly class Browser
      */
     public function assertExpressionEquals(string $expression, mixed $expected, string $message = '', ?string $label = null): self
     {
-        $this->retry(fn (): bool => $this->evaluate($expression) == $expected);
-        $this->verifyAssertion(
+        $this->prove(
+            fn (): bool => $this->evaluate($expression) == $expected,
             fn () => Assert::assertEquals(
                 $expected,
                 $this->evaluate($expression),
                 $message !== '' ? $message : "Expression did not equal the expected value: {$expression}",
             ),
             "assertExpressionEquals(\"{$expression}\", ".$this->describeValue($expected).')',
-            caption: $label,
+            'A value on the page is '.$this->describeValue($expected),
+            label: $label,
         );
 
         return $this;
@@ -1331,6 +1476,7 @@ final readonly class Browser
             $this->configuration->timeouts->navigation,
             fn (): bool => $this->matchingRequests($pattern) !== [],
             "Timed out waiting for a request matching \"{$pattern}\".",
+            "Waiting for a request to {$pattern}",
         );
     }
 
@@ -1343,28 +1489,34 @@ final readonly class Browser
             $this->configuration->timeouts->navigation,
             fn (): bool => $this->matchingResponses($pattern) !== [],
             "Timed out waiting for a response matching \"{$pattern}\".",
+            "Waiting for a response from {$pattern}",
         );
     }
 
-    public function assertRequested(string $pattern): self
+    public function assertRequested(string $pattern, ?string $label = null): self
     {
-        $this->retry(fn (): bool => $this->matchingRequests($pattern) !== []);
-        $this->verifyAssertion(
+        $this->prove(
+            fn (): bool => $this->matchingRequests($pattern) !== [],
             fn () => Assert::assertNotEmpty($this->matchingRequests($pattern), "Expected a request matching \"{$pattern}\"."),
             "assertRequested(\"{$pattern}\")",
+            "A request to {$pattern} was sent",
+            label: $label,
         );
 
         return $this;
     }
 
-    public function assertNotRequested(string $pattern): self
+    public function assertNotRequested(string $pattern, ?string $label = null): self
     {
-        $this->verifyAssertion(
+        $this->prove(
+            null,
             fn () => Assert::assertEmpty(
                 $this->matchingRequests($pattern),
                 "Did not expect a request matching \"{$pattern}\".",
             ),
             "assertNotRequested(\"{$pattern}\")",
+            "No request to {$pattern} was sent",
+            label: $label,
         );
 
         return $this;
@@ -1379,10 +1531,16 @@ final readonly class Browser
      * injected check reports `ok`; on timeout it throws naming the last reason
      * (e.g. `occluded:.modal-backdrop`, `unstable`, `transparent`) so a
      * swallowed click surfaces as a useful error instead of a silent no-op.
+     *
+     * $does and $value caption the gesture; see {@see recordGesture()}.
      */
-    private function actionable(string $target, string $mode = self::RESOLVE_ANY): ElementReference
+    private function actionable(string $target, string $does, string $value = '', string $mode = self::RESOLVE_ANY): ElementReference
     {
-        return $this->awaitActionable($this->resolveWaiting($target, $mode), $target);
+        $this->recording->waiting('Waiting for '.$this->quoteName($target).' to be ready');
+        $element = $this->awaitActionable($this->resolveWaiting($target, $mode), $target);
+        $this->recordGesture($element, $target, $does, $value);
+
+        return $element;
     }
 
     /**
@@ -1411,8 +1569,6 @@ final readonly class Browser
             throw $exception;
         }
 
-        $this->recordGesture($element);
-
         return $element;
     }
 
@@ -1422,10 +1578,15 @@ final readonly class Browser
      * `<select>` what it offers — so the report can show the gesture itself
      * and not only its result. Measured, never drawn into the page under
      * test; a failure to measure is swallowed rather than failing the test.
+     *
+     * $does says what the gesture is, for a person: `{name}` stands for the
+     * element, `{value}` for $value, which a password field masks.
      */
-    private function recordGesture(ElementReference $element): void
+    private function recordGesture(ElementReference $element, string $target, string $does, string $value = ''): void
     {
         if (! $this->recording->isInBeat()) {
+            $this->recording->doing(null);
+
             return;
         }
 
@@ -1433,24 +1594,34 @@ final readonly class Browser
             $json = $this->driver->callFunctionOn(
                 $element,
                 'function(){ const r = this.getBoundingClientRect(); const select = this.tagName === "SELECT";'
-                .' return JSON.stringify({ x: r.x, y: r.y, w: r.width, h: r.height, vw: innerWidth, vh: innerHeight,'
+                .' return JSON.stringify({ name: ('.self::NAME_SCRIPT.').call(this), secret: this.type === "password",'
+                .' overlay: { x: r.x, y: r.y, w: r.width, h: r.height, vw: innerWidth, vh: innerHeight,'
                 .' options: select ? Array.from(this.options, o => o.text.trim()) : null,'
-                .' selected: select && this.selectedIndex >= 0 ? this.options[this.selectedIndex].text.trim() : null }); }',
+                .' selected: select && this.selectedIndex >= 0 ? this.options[this.selectedIndex].text.trim() : null } }); }',
             );
-            $overlay = is_string($json) ? json_decode($json, true) : null;
+            $gesture = is_string($json) ? json_decode($json, true) : null;
         } catch (Throwable) {
-            return;
+            $gesture = null;
         }
 
-        if (is_array($overlay)) {
+        $gesture = is_array($gesture) ? $gesture : [];
+        $isSelector = preg_match(self::SELECTOR_PATTERN, $target) === 1;
+        $name = $isSelector && is_string($gesture['name'] ?? null) && $gesture['name'] !== '' ? $gesture['name'] : $target;
+        // Unmeasured counts as secret: the caption must never be what leaks a password.
+        $shown = ($gesture['secret'] ?? true) === false ? $value : '••••••';
+        $this->recording->doing(strtr($does, ['{name}' => $this->quoteName($name), '{value}' => "\"{$shown}\""]));
+
+        if (is_array($gesture['overlay'] ?? null)) {
             /** @var array<string, mixed> $overlay */
+            $overlay = $gesture['overlay'];
             $this->recording->sample($overlay);
         }
     }
 
     private function selectOption(string $field, string $value, bool $byValueOnly): self
     {
-        $select = $this->drivable('select', $field);
+        $does = 'Choose {value} from {name}';
+        $select = $this->drivable('select', $field, $does, $value);
         $matched = $this->driver->callFunctionOn(
             $select,
             'function(v, byValue){'
@@ -1469,7 +1640,7 @@ final readonly class Browser
         // A second frame, now with the chosen option selected — the option
         // list is set by script and never opens, so this pair is the only
         // way a recording can show a choice being made.
-        $this->recordGesture($select);
+        $this->recordGesture($select, $field, $does, $value);
 
         return $this;
     }
@@ -1481,9 +1652,9 @@ final readonly class Browser
      *
      * @return array{0: ElementReference, 1: ElementInfo}
      */
-    private function textControl(string $verb, string $field): array
+    private function textControl(string $verb, string $field, string $does, string $value = ''): array
     {
-        $element = $this->actionable($field);
+        $element = $this->actionable($field, $does, $value);
         $info = $this->elementInfo($element);
 
         $hasValue = $info->tag === 'textarea'
@@ -1508,9 +1679,9 @@ final readonly class Browser
      * {@see UndrivableElementException} rather than silently no-opping when the
      * target isn't a native select (#77).
      */
-    private function drivable(string $verb, string $field): ElementReference
+    private function drivable(string $verb, string $field, string $does, string $value): ElementReference
     {
-        $element = $this->actionable($field);
+        $element = $this->actionable($field, $does, $value);
 
         $info = $this->elementInfo($element);
         if ($info->tag !== 'select') {
@@ -1532,7 +1703,7 @@ final readonly class Browser
      * the pointer-actionability probe and waits only for the element to exist and
      * be enabled (#139).
      */
-    private function checkable(string $verb, string $field): ElementReference
+    private function checkable(string $verb, string $field, string $does): ElementReference
     {
         $element = $this->resolveCheckableWaiting($field);
 
@@ -1548,6 +1719,8 @@ final readonly class Browser
         if ($info->tag !== 'input' || ! in_array($info->type, ['checkbox', 'radio'], true)) {
             throw UndrivableElementException::for($verb, $field, $info->describe(), 'checkable');
         }
+
+        $this->recordGesture($element, $field, $does);
 
         return $element;
     }
@@ -1640,19 +1813,13 @@ final readonly class Browser
     /**
      * @param  callable(): bool  $condition
      */
-    private function retry(callable $condition): void
+    private function awaitOrThrow(int $timeoutMs, callable $condition, string $message, string $waiting): self
     {
-        $this->wait($this->configuration->timeouts->assertion, $condition);
-    }
-
-    /**
-     * @param  callable(): bool  $condition
-     */
-    private function awaitOrThrow(int $timeoutMs, callable $condition, string $message): self
-    {
+        $this->recording->waiting($waiting);
         if (! $this->wait($timeoutMs, $condition)) {
             throw new TimeoutException($message);
         }
+        $this->recording->doing(null);
 
         return $this;
     }

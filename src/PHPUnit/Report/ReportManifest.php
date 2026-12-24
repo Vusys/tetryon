@@ -24,38 +24,30 @@ final class ReportManifest
      */
     public static function build(array $recordings, array $screenshotPaths, array $diagnosticsDirs, array $diagnosticsReports = []): array
     {
-        $total = count($recordings);
-        $passed = count(array_filter($recordings, static fn (TestRecording $recording): bool => $recording->passed));
-
-        $groups = self::groups(array_map(static fn (TestRecording $recording): string => $recording->testId, $recordings));
-
         $tests = [];
         foreach ($recordings as $index => $recording) {
             $totalSteps = self::totalSteps($recording->moments);
             $tests[] = [
                 'id' => $recording->testId,
                 'title' => $recording->title,
-                'group' => $groups[$index],
                 'totalSteps' => $totalSteps,
+                'steps' => self::steps($recording->moments),
                 'passed' => $recording->passed,
-                'index' => $index + 1,
-                'total' => $total,
                 'diagnosticsDir' => $diagnosticsDirs[$index] ?? null,
                 'diagnosticsReport' => $diagnosticsReports[$index] ?? null,
                 'moments' => self::moments($recording, $totalSteps, $screenshotPaths[$index] ?? []),
             ];
         }
 
-        return [
-            'summary' => ['total' => $total, 'passed' => $passed, 'failed' => $total - $passed],
-            'tests' => $tests,
-        ];
+        return self::combine($tests);
     }
 
     /**
      * One manifest from the test entries of several {@see build()} calls, such
-     * as each parallel worker's part (#193): renumbered, regrouped against the
-     * whole suite, and summarised again.
+     * as each parallel worker's part (#193): grouped against the whole suite,
+     * numbered, and summarised. Tests of one folder, then of one class, are
+     * kept together: PHPUnit runs a folder's own tests either side of its
+     * subfolders', which would list that folder once for each stretch.
      *
      * @param  list<array<string, mixed>>  $tests
      * @return array{summary: array{total: int, passed: int, failed: int}, tests: list<array<string, mixed>>}
@@ -66,8 +58,14 @@ final class ReportManifest
         $passed = count(array_filter($tests, static fn (array $test): bool => ($test['passed'] ?? false) === true));
         $groups = self::groups(array_map(static fn (array $test): string => is_string($test['id'] ?? null) ? $test['id'] : '', $tests));
 
+        $sorted = [];
         foreach ($tests as $index => $test) {
-            $tests[$index]['group'] = $groups[$index];
+            $test['group'] = $groups[$index];
+            $sorted[$test['group'][0] ?? ''][$test['group'][1] ?? ''][] = $test;
+        }
+        $tests = array_merge(...array_merge(...array_map(array_values(...), array_values($sorted))));
+
+        foreach (array_keys($tests) as $index) {
             $tests[$index]['index'] = $index + 1;
             $tests[$index]['total'] = $total;
         }
@@ -152,6 +150,40 @@ final class ReportManifest
     }
 
     /**
+     * The outline the player draws its timeline and step list from: each
+     * beat's label and when it ran. A step lasts until the next one opens, so
+     * the proofs after a beat count towards it and the timeline has no gaps.
+     *
+     * @param  list<Moment>  $moments
+     * @return list<array{index: int, label: string, startMs: int, endMs: int, failed: bool}>
+     */
+    private static function steps(array $moments): array
+    {
+        $steps = [];
+        foreach ($moments as $moment) {
+            $last = array_key_last($steps);
+            if ($last !== null) {
+                $steps[$last]['endMs'] = $moment->atMs;
+            }
+            if ($last === null || $steps[$last]['index'] !== $moment->stepIndex) {
+                $steps[] = [
+                    'index' => $moment->stepIndex,
+                    'label' => $moment->step ?? 'Start',
+                    'startMs' => $moment->atMs,
+                    'endMs' => $moment->atMs,
+                    'failed' => false,
+                ];
+                $last = array_key_last($steps);
+            }
+            if ($moment->outcome === 'failed') {
+                $steps[$last]['failed'] = true;
+            }
+        }
+
+        return $steps;
+    }
+
+    /**
      * @param  list<string>  $paths
      * @return list<array<string, mixed>>
      */
@@ -172,6 +204,9 @@ final class ReportManifest
                 'atMs' => $moment->atMs,
                 'overlay' => $moment->overlay,
                 'key' => $moment->key,
+                'step' => $moment->step,
+                'action' => $moment->action,
+                'waiting' => $moment->waiting,
                 'selectorTrace' => $moment->selectorFailure === null ? null : [
                     'target' => $moment->selectorFailure->target,
                     'attempts' => array_map(

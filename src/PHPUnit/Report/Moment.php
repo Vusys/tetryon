@@ -26,10 +26,13 @@ final readonly class Moment
      * @param  ElementNotFoundException|null  $selectorFailure  set when this moment's action failed to resolve a target
      * @param  list<string>  $assertions  the Browser assertion calls this moment proved, e.g. `assertSee("1 item left")`
      * @param  int  $atMs  when this moment was captured, in ms since recording began — playback paces itself on the gaps
-     * @param  array<string, mixed>|null  $overlay  the gesture about to act on this frame: its target's viewport rect
+     * @param  array<string, mixed>|null  $overlay  what to mark out on this frame: the viewport rect a gesture is about to act on, or a `proof`'s rect or `note`
      *                                              (`x`,`y`,`w`,`h` within `vw`×`vh`) and, for a `<select>`, its `options` and `selected` label
      * @param  bool  $key  a moment the story is told in (a beat's edges, a gesture, a proof, a failure), taken of a page at rest;
      *                     false for an in-between frame sampled while waiting or settling, which only Play shows
+     * @param  string|null  $step  the label of the beat this moment belongs to; null before the first
+     * @param  string|null  $action  what the test is doing in this frame, such as a gesture, a wait or a proof
+     * @param  bool  $waiting  whether that action is a wait
      */
     public function __construct(
         public string $screenshot,
@@ -44,5 +47,8 @@ final readonly class Moment
         public int $atMs = 0,
         public ?array $overlay = null,
         public bool $key = true,
+        public ?string $step = null,
+        public ?string $action = null,
+        public bool $waiting = false,
     ) {}
 }

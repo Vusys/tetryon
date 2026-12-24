@@ -71,19 +71,20 @@ final class BrowserRecordingTest extends TestCase
 
         $recording = $browser->finishedRecording('BrowserRecordingTest::test_a_failing_gesture', false, null, 'A failing step')
             ?? self::fail('Expected a recording.');
+        $moments = $this->withoutWaits($recording);
 
         self::assertFalse($recording->passed);
         // before-frame, failure-frame, closing "Failed" frame — no redundant
-        // neutral "· Nms" moment sandwiched in after the failure.
-        self::assertCount(3, $recording->moments);
+        // neutral closing moment sandwiched in after the failure.
+        self::assertCount(3, $moments);
 
-        $failureMoment = $recording->moments[1];
+        $failureMoment = $moments[1];
         self::assertSame('failed', $failureMoment->outcome);
         self::assertNotNull($failureMoment->selectorFailure);
         self::assertSame('Does not exist', $failureMoment->selectorFailure->target);
         self::assertNotEmpty($failureMoment->selectorFailure->attempts);
 
-        $closingMoment = $recording->moments[2];
+        $closingMoment = $moments[2];
         self::assertSame('Failed', $closingMoment->caption);
         self::assertSame('failed', $closingMoment->outcome);
 
@@ -111,21 +112,23 @@ final class BrowserRecordingTest extends TestCase
 
         $recording = $browser->finishedRecording('BrowserRecordingTest::test_a_failing_assertion', false, null, 'A failing assertion')
             ?? self::fail('Expected a recording.');
+        $moments = $this->withoutWaits($recording);
 
         self::assertFalse($recording->passed);
         // before-frame, failure-frame, closing "Failed" frame — same shape as
         // a failing gesture: no redundant neutral moment after the failure.
-        self::assertCount(3, $recording->moments);
+        self::assertCount(3, $moments);
 
-        $failureMoment = $recording->moments[1];
+        $failureMoment = $moments[1];
         self::assertSame('failed', $failureMoment->outcome);
         self::assertSame(
-            'assertSee("This text does not appear anywhere on the page")',
+            'Expected: "This text does not appear anywhere on the page" is shown',
             $failureMoment->caption,
         );
+        self::assertSame(['assertSee("This text does not appear anywhere on the page")'], $failureMoment->assertions);
         self::assertNull($failureMoment->selectorFailure);
 
-        $closingMoment = $recording->moments[2];
+        $closingMoment = $moments[2];
         self::assertSame('Failed', $closingMoment->caption);
         self::assertSame('failed', $closingMoment->outcome);
     }
@@ -173,7 +176,8 @@ final class BrowserRecordingTest extends TestCase
         $moments = $this->finished($browser)->moments;
         $closing = $moments[count($moments) - 2];
 
-        self::assertStringStartsWith('Reveal the panel · ', $closing->caption);
+        self::assertSame('Reveal the panel', $closing->caption);
+        self::assertGreaterThan(0, $closing->durationMs);
         self::assertNotSame($moments[0]->screenshot, $closing->screenshot);
         self::assertSame($moments[count($moments) - 1]->screenshot, $closing->screenshot);
     }
@@ -226,7 +230,7 @@ final class BrowserRecordingTest extends TestCase
         $browser = $this->recordingBrowser('/recording.html');
 
         $browser->assertSelected('#colour', 'Red')    // a selector: captioned by its label
-            ->assertSelected('Colour', 'Red')          // already a name: the call is clear as it is
+            ->assertSelected('Colour', 'Red')          // already a name: used as it is
             ->assertVisible('#panel')                  // no label: its own text
             ->assertExpression('document.title === "Recording"', 'The title changed.', label: 'The page is titled Recording');
 
@@ -234,10 +238,105 @@ final class BrowserRecordingTest extends TestCase
 
         self::assertSame('“Colour” has "Red" selected', $moments[0]->caption);
         self::assertSame(['assertSelected("#colour", "Red")'], $moments[0]->assertions);
-        self::assertSame('assertSelected("Colour", "Red")', $moments[1]->caption);
+        self::assertSame('“Colour” has "Red" selected', $moments[1]->caption);
         self::assertSame('“Revealed panel” is visible', $moments[2]->caption);
         self::assertSame('The page is titled Recording', $moments[3]->caption);
         self::assertSame(['assertExpression("document.title === "Recording"")'], $moments[3]->assertions);
+    }
+
+    public function test_a_proof_marks_what_it_matched(): void
+    {
+        $browser = $this->recordingBrowser('/recording.html');
+        $browser->evaluate('document.body.insertAdjacentHTML("beforeend",'
+            .' `<p hidden>Total: 42</p><p id="total" style="margin:0"><b>Total</b>: 42 items</p><p id="caps" style="text-transform:uppercase">loud words</p><div id="tall" style="height:3000px"></div><p>Far below</p>`)');
+        $rect = static fn (string $id): string => "(() => { const r = document.getElementById('{$id}').getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join() })()";
+        $total = $browser->evaluate($rect('total'));
+        $colour = $browser->evaluate($rect('colour'));
+
+        $browser->assertSee('42 items')
+            ->assertSee('Total: 42')
+            ->assertSee('LOUD')
+            ->assertSelected('Colour', 'Red')
+            ->assertVisible('#tall')
+            ->assertSee('Far below')
+            ->assertPathIs('/recording.html')
+            ->assertDontSee('Nowhere');
+
+        $marks = array_map(static fn (Moment $moment): array => $moment->overlay ?? [], $this->finished($browser)->moments);
+        $box = static fn (array $mark): string => implode(',', array_map(static fn (string $key): int => is_numeric($mark[$key]) ? (int) round((float) $mark[$key]) : -1, ['x', 'y', 'w', 'h']));
+
+        // Only the words, on the line of the visible paragraph and not the hidden one.
+        self::assertGreaterThan(0, $marks[0]['w']);
+        self::assertLessThan(200, $marks[0]['w']);
+        self::assertTrue($marks[0]['proof']);
+        // Words split across elements: the smallest element that has them all.
+        self::assertSame($total, $box($marks[1]));
+        self::assertGreaterThan(0, $marks[2]['w']);
+        self::assertSame($colour, $box($marks[3]));
+        // Bigger than the view, so its middle is out of sight but it isn't.
+        self::assertEqualsWithDelta(3000, $marks[4]['h'], 1);
+        self::assertSame(
+            ['On the page, outside this view', 'Address: /recording.html', 'Not on the page: "Nowhere"'],
+            array_column(array_slice($marks, 5, 3), 'note'),
+        );
+    }
+
+    public function test_each_gesture_says_what_it_does(): void
+    {
+        $browser = $this->recordingBrowser('/recording.html');
+
+        $browser->beat('Fill in the form', fn (Browser $b): Browser => $b
+            ->fill('#email', 'a@example.com')
+            ->select('Colour', 'Green')
+            ->press('Reveal'));
+
+        $moments = $this->finished($browser)->moments;
+        self::assertSame(
+            ['Fill “Email” with "a@example.com"', 'Choose "Green" from “Colour”', 'Choose "Green" from “Colour”', 'Press “Reveal”'],
+            $this->gestures($moments),
+        );
+        self::assertSame(['Fill in the form'], array_values(array_unique(array_map(static fn (Moment $moment): ?string => $moment->step, $moments))));
+    }
+
+    public function test_a_password_never_reaches_the_recording(): void
+    {
+        $browser = $this->recordingBrowser('/recording.html');
+
+        $browser->beat('Log in', fn (Browser $b): Browser => $b->fill('Password', 'hunter2')->type('#secret', 'hunter2'));
+
+        $moments = $this->finished($browser)->moments;
+        self::assertSame(['Fill “Password” with "••••••"', 'Type "••••••" into “Password”'], $this->gestures($moments));
+        foreach ($moments as $moment) {
+            self::assertStringNotContainsString('hunter2', $moment->caption.$moment->action);
+        }
+    }
+
+    public function test_a_long_wait_says_what_it_is_waiting_for_even_on_a_still_page(): void
+    {
+        $browser = $this->recordingBrowser('/recording.html');
+        $browser->evaluate('setTimeout(() => { document.title = "Done" }, 900)');
+
+        $browser->beat('Let it finish', fn (Browser $b): Browser => $b
+            ->waitForExpression('document.title === "Done"', label: 'the title to change'));
+
+        $waits = array_values(array_filter($this->finished($browser)->moments, static fn (Moment $moment): bool => $moment->waiting));
+        self::assertCount(1, $waits);
+        self::assertSame('Waiting for: the title to change', $waits[0]->action);
+        self::assertFalse($waits[0]->key);
+    }
+
+    public function test_an_assertion_takes_a_label_and_shortens_a_uuid(): void
+    {
+        $browser = $this->recordingBrowser('/recording.html');
+
+        $browser->assertVisible('#panel', label: 'The panel is there')
+            ->assertDontSee('12345678-1234-4234-8234-123456789abc');
+
+        $moments = $this->finished($browser)->moments;
+        self::assertSame('The panel is there', $moments[0]->caption);
+        self::assertSame(['assertVisible("#panel")'], $moments[0]->assertions);
+        self::assertSame('"12345678…" is not shown', $moments[1]->caption);
+        self::assertSame(['assertDontSee("12345678-1234-4234-8234-123456789abc")'], $moments[1]->assertions);
     }
 
     public function test_a_gesture_outside_a_beat_is_not_measured(): void
@@ -247,6 +346,28 @@ final class BrowserRecordingTest extends TestCase
         $browser->select('Colour', 'Blue');
 
         self::assertCount(1, $this->finished($browser)->moments);
+    }
+
+    /**
+     * @param  list<Moment>  $moments
+     * @return list<string|null>
+     */
+    private function gestures(array $moments): array
+    {
+        return array_values(array_map(
+            static fn (Moment $moment): ?string => $moment->action,
+            array_filter($moments, static fn (Moment $moment): bool => $moment->overlay !== null),
+        ));
+    }
+
+    /**
+     * On a slow machine a wait can last long enough to earn a frame of its own.
+     *
+     * @return list<Moment>
+     */
+    private function withoutWaits(TestRecording $recording): array
+    {
+        return array_values(array_filter($recording->moments, static fn (Moment $moment): bool => ! $moment->waiting));
     }
 
     private function recordingBrowser(string $path): Browser
