@@ -36,6 +36,8 @@ final class RecordingSession
 
     private ?string $action = null;
 
+    private ?string $actor = null;
+
     private bool $waiting = false;
 
     private float $waitingSince = 0.0;
@@ -139,6 +141,12 @@ final class RecordingSession
         $this->currentLabel = null;
     }
 
+    /** Say who is at the browser, for every frame from here until someone else is. */
+    public function actor(string $person): void
+    {
+        $this->actor = $person;
+    }
+
     /** Say what the test is doing, captioning every frame from here until it does something else. */
     public function doing(?string $action): void
     {
@@ -220,6 +228,7 @@ final class RecordingSession
             step: $this->stepLabel,
             action: $this->action,
             waiting: $this->waiting,
+            actor: $this->actor,
         );
     }
 
@@ -300,13 +309,16 @@ final class RecordingSession
      * at teardown time. $caption defaults to what was being done
      * (a gesture failure); an assertion passes what it expected, with its
      * exact call as $assertion, so the report names what actually failed.
+     * $overlay is as {@see Moment::$overlay}.
      *
      * The exception this is called for is always rethrown by the caller
      * afterwards, which is what stops {@see runBeat()} from also appending
      * a neutral "after" moment for the same beat — this failure moment is
      * that beat's closing evidence.
+     *
+     * @param  array<string, mixed>|null  $overlay
      */
-    public function captureFailure(Throwable $exception, ?string $caption = null, ?string $assertion = null): void
+    public function captureFailure(Throwable $exception, ?string $caption = null, ?string $assertion = null, ?array $overlay = null): void
     {
         if (! $this->active) {
             return;
@@ -328,8 +340,10 @@ final class RecordingSession
             selectorFailure: $exception instanceof ElementNotFoundException ? $exception : null,
             assertions: $assertion === null ? [] : [$assertion],
             atMs: $this->elapsedMs(),
+            overlay: $overlay,
             step: $this->stepLabel,
             action: $this->action,
+            actor: $this->actor,
         );
     }
 
@@ -415,6 +429,7 @@ final class RecordingSession
             atMs: $this->elapsedMs(),
             overlay: $overlay,
             step: $this->stepLabel,
+            actor: $this->actor,
         );
     }
 

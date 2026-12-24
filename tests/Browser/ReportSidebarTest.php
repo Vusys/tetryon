@@ -78,10 +78,13 @@ final class ReportSidebarTest extends BrowserTestCase
     public function test_a_group_remembers_being_opened_and_the_filter_opens_every_match(): void
     {
         $this->browser()->visit('/index.html')
+            ->click('#tests-toggle')
             ->click('[data-group="Auth"] > summary')
             ->click('[data-group="Auth/Login"] > summary')
             ->click('A user logs in')
             ->assertExpressionEquals($this->openGroups(), 'Auth,Auth/Login,Schema,Schema/Schema editor')
+            ->assertExpressionEquals("document.getElementById('sidebar').matches(':popover-open')", false)
+            ->click('#tests-toggle')
             ->fill('#filter', 'logs')
             ->assertExpressionEquals($this->openGroups(), 'Auth,Auth/Login,Auth/Logout')
             ->fill('#filter', '')

@@ -25,6 +25,7 @@ use Vusys\Tetryon\Core\Support\Waiter;
 use Vusys\Tetryon\Firefox\Bidi\BiDiTrace;
 use Vusys\Tetryon\Firefox\FirefoxBiDiDriver;
 use Vusys\Tetryon\Firefox\NetworkRecord;
+use Vusys\Tetryon\PHPUnit\Report\ClosureSource;
 use Vusys\Tetryon\PHPUnit\Report\RecordingSession;
 use Vusys\Tetryon\PHPUnit\Report\SuiteReport;
 use Vusys\Tetryon\PHPUnit\Report\TestRecording;
@@ -331,6 +332,56 @@ final readonly class Browser
     }
 
     /**
+     * Say who is at the browser from here on, for a story told by several
+     * people: the report names them on each step, in a colour of their own.
+     * It is a label only; signing them in is still the test's job.
+     */
+    public function as(string $person): self
+    {
+        $this->recording->actor($person);
+
+        return $this;
+    }
+
+    /**
+     * Prove something the page can't show, such as what was saved, in front
+     * of whoever watches the recording. $checks makes ordinary PHPUnit
+     * assertions; the player shows $claim over the dimmed page. Hovering over
+     * it in the outline gives the code of $checks, so what was said can be
+     * held against what was checked.
+     *
+     *     ->prove('The order is saved as paid', fn () => self::assertSame('paid', $order->fresh()->status))
+     *
+     * Runs whether or not the test is recording, and fails if $checks
+     * asserts nothing: a claim alone proves nothing.
+     *
+     * @param  callable(self): mixed  $checks
+     */
+    public function prove(string $claim, callable $checks): self
+    {
+        $code = $this->recording->isActive() ? ClosureSource::of($checks) : null;
+        $card = ['proof' => true, 'claim' => $claim];
+        $before = Assert::getCount();
+
+        try {
+            $checks($this);
+            $made = Assert::getCount() - $before;
+            if ($made === 0) {
+                Assert::fail("prove(\"{$claim}\") made no assertions, so it proved nothing.");
+            }
+        } catch (Throwable $e) {
+            $this->recording->captureFailure($e, "Expected: {$claim}", $code ?? $claim, [...$card, 'failure' => $e->getMessage()]);
+
+            throw $e;
+        }
+
+        $this->assertionLog->record("prove(\"{$claim}\")");
+        $this->recording->captureAssertion($code ?? $claim, $claim, static fn (): array => [...$card, 'checks' => $made]);
+
+        return $this;
+    }
+
+    /**
      * Wait for $holds, then run the PHPUnit assertion, capturing its outcome
      * into the recording either way: a failure moment captioned with what was
      * expected if it throws (rethrown afterwards), or a self-captioned proof moment if it
@@ -349,7 +400,7 @@ final readonly class Browser
      * @param  callable(): mixed  $assert
      * @param  (callable(): (array<string, mixed>|null))|null  $mark
      */
-    private function prove(?callable $holds, callable $assert, string $call, string $phrase, ?string $target = null, ?string $label = null, ?callable $mark = null): void
+    private function verify(?callable $holds, callable $assert, string $call, string $phrase, ?string $target = null, ?string $label = null, ?callable $mark = null): void
     {
         if ($holds !== null) {
             $waitingFor = strtr($phrase, ['{name}' => $this->quoteName($target ?? '')]);
@@ -925,7 +976,7 @@ final readonly class Browser
      */
     public function assertDialogMessage(string $expected, ?string $label = null): self
     {
-        $this->prove(
+        $this->verify(
             fn (): bool => str_contains($this->dialogMessage() ?? '', $expected),
             fn () => Assert::assertStringContainsString(
                 $expected,
@@ -1130,7 +1181,7 @@ final readonly class Browser
 
     public function assertSee(string $text, ?string $label = null): self
     {
-        $this->prove(
+        $this->verify(
             fn (): bool => str_contains($this->visibleText(), $text),
             fn () => Assert::assertStringContainsString($text, $this->visibleText(), "Expected to see \"{$text}\" on the page."),
             "assertSee(\"{$text}\")",
@@ -1144,7 +1195,7 @@ final readonly class Browser
 
     public function assertDontSee(string $text, ?string $label = null): self
     {
-        $this->prove(
+        $this->verify(
             fn (): bool => ! str_contains($this->visibleText(), $text),
             fn () => Assert::assertStringNotContainsString($text, $this->visibleText(), "Did not expect to see \"{$text}\" on the page."),
             "assertDontSee(\"{$text}\")",
@@ -1159,7 +1210,7 @@ final readonly class Browser
     public function assertUrlIs(string $url, ?string $label = null): self
     {
         $expected = $this->configuration->resolveUrl($url);
-        $this->prove(
+        $this->verify(
             fn (): bool => $this->currentUrl() === $expected,
             fn () => Assert::assertSame($expected, $this->currentUrl()),
             "assertUrlIs(\"{$url}\")",
@@ -1173,7 +1224,7 @@ final readonly class Browser
 
     public function assertPathIs(string $path, ?string $label = null): self
     {
-        $this->prove(
+        $this->verify(
             fn (): bool => $this->currentPath() === $path,
             fn () => Assert::assertSame($path, $this->currentPath()),
             "assertPathIs(\"{$path}\")",
@@ -1187,7 +1238,7 @@ final readonly class Browser
 
     public function assertTitleIs(string $title, ?string $label = null): self
     {
-        $this->prove(
+        $this->verify(
             fn (): bool => $this->title() === $title,
             fn () => Assert::assertSame($title, $this->title()),
             "assertTitleIs(\"{$title}\")",
@@ -1201,7 +1252,7 @@ final readonly class Browser
 
     public function assertValue(string $field, string $expected, ?string $label = null): self
     {
-        $this->prove(
+        $this->verify(
             fn (): bool => $this->value($field) === $expected,
             fn () => Assert::assertSame($expected, $this->value($field), "Field \"{$field}\" had an unexpected value."),
             "assertValue(\"{$field}\", \"{$expected}\")",
@@ -1215,7 +1266,7 @@ final readonly class Browser
 
     public function assertVisible(string $target, ?string $label = null): self
     {
-        $this->prove(
+        $this->verify(
             fn (): bool => $this->isVisibleNow($target),
             fn () => Assert::assertTrue($this->isVisibleNow($target), "Expected \"{$target}\" to be visible."),
             "assertVisible(\"{$target}\")",
@@ -1229,7 +1280,7 @@ final readonly class Browser
 
     public function assertMissing(string $target, ?string $label = null): self
     {
-        $this->prove(
+        $this->verify(
             fn (): bool => ! $this->isVisibleNow($target),
             fn () => Assert::assertFalse($this->isVisibleNow($target), "Expected \"{$target}\" to be missing or hidden."),
             "assertMissing(\"{$target}\")",
@@ -1245,7 +1296,7 @@ final readonly class Browser
     public function assertTextNear(string $near, string $text, ?string $label = null): self
     {
         $script = $this->textNearScript($near, $text);
-        $this->prove(
+        $this->verify(
             fn (): bool => $this->driver->evaluateScript($script) === true,
             fn () => Assert::assertTrue(
                 $this->driver->evaluateScript($script) === true,
@@ -1264,7 +1315,7 @@ final readonly class Browser
 
     public function assertChecked(string $target, ?string $label = null): self
     {
-        $this->prove(
+        $this->verify(
             fn (): bool => $this->isChecked($target),
             fn () => Assert::assertTrue($this->isChecked($target), "Expected \"{$target}\" to be checked."),
             "assertChecked(\"{$target}\")",
@@ -1278,7 +1329,7 @@ final readonly class Browser
 
     public function assertNotChecked(string $target, ?string $label = null): self
     {
-        $this->prove(
+        $this->verify(
             fn (): bool => ! $this->isChecked($target),
             fn () => Assert::assertFalse($this->isChecked($target), "Expected \"{$target}\" not to be checked."),
             "assertNotChecked(\"{$target}\")",
@@ -1292,7 +1343,7 @@ final readonly class Browser
 
     public function assertFocused(string $target, ?string $label = null): self
     {
-        $this->prove(
+        $this->verify(
             fn (): bool => $this->isFocused($target),
             fn () => Assert::assertTrue($this->isFocused($target), "Expected \"{$target}\" to be focused."),
             "assertFocused(\"{$target}\")",
@@ -1306,7 +1357,7 @@ final readonly class Browser
 
     public function assertNotFocused(string $target, ?string $label = null): self
     {
-        $this->prove(
+        $this->verify(
             fn (): bool => ! $this->isFocused($target),
             fn () => Assert::assertFalse($this->isFocused($target), "Expected \"{$target}\" not to be focused."),
             "assertNotFocused(\"{$target}\")",
@@ -1330,7 +1381,7 @@ final readonly class Browser
 
     public function assertSelected(string $field, string $value, ?string $label = null): self
     {
-        $this->prove(
+        $this->verify(
             fn (): bool => $this->selected($field) === $value,
             fn () => Assert::assertSame($value, $this->selected($field), "Expected \"{$field}\" to have \"{$value}\" selected."),
             "assertSelected(\"{$field}\", \"{$value}\")",
@@ -1344,7 +1395,7 @@ final readonly class Browser
 
     public function assertNotSelected(string $field, string $value, ?string $label = null): self
     {
-        $this->prove(
+        $this->verify(
             fn (): bool => $this->selected($field) !== $value,
             fn () => Assert::assertNotSame($value, $this->selected($field), "Expected \"{$field}\" not to have \"{$value}\" selected."),
             "assertNotSelected(\"{$field}\", \"{$value}\")",
@@ -1358,7 +1409,7 @@ final readonly class Browser
 
     public function assertEnabled(string $target, ?string $label = null): self
     {
-        $this->prove(
+        $this->verify(
             fn (): bool => ! $this->isDisabled($target),
             fn () => Assert::assertFalse($this->isDisabled($target), "Expected \"{$target}\" to be enabled."),
             "assertEnabled(\"{$target}\")",
@@ -1372,7 +1423,7 @@ final readonly class Browser
 
     public function assertDisabled(string $target, ?string $label = null): self
     {
-        $this->prove(
+        $this->verify(
             fn (): bool => $this->isDisabled($target),
             fn () => Assert::assertTrue($this->isDisabled($target), "Expected \"{$target}\" to be disabled."),
             "assertDisabled(\"{$target}\")",
@@ -1386,7 +1437,7 @@ final readonly class Browser
 
     public function assertAttribute(string $target, string $name, string $expected, ?string $label = null): self
     {
-        $this->prove(
+        $this->verify(
             fn (): bool => $this->attribute($target, $name) === $expected,
             fn () => Assert::assertSame($expected, $this->attribute($target, $name), "Attribute \"{$name}\" of \"{$target}\" had an unexpected value."),
             "assertAttribute(\"{$target}\", \"{$name}\", \"{$expected}\")",
@@ -1400,7 +1451,7 @@ final readonly class Browser
 
     public function assertAttributeContains(string $target, string $name, string $needle, ?string $label = null): self
     {
-        $this->prove(
+        $this->verify(
             fn (): bool => str_contains($this->attribute($target, $name) ?? '', $needle),
             fn () => Assert::assertStringContainsString(
                 $needle,
@@ -1426,7 +1477,7 @@ final readonly class Browser
      */
     public function assertExpression(string $expression, string $message = '', ?string $label = null): self
     {
-        $this->prove(
+        $this->verify(
             fn (): bool => (bool) $this->evaluate($expression),
             fn () => Assert::assertTrue(
                 (bool) $this->evaluate($expression),
@@ -1448,7 +1499,7 @@ final readonly class Browser
      */
     public function assertExpressionEquals(string $expression, mixed $expected, string $message = '', ?string $label = null): self
     {
-        $this->prove(
+        $this->verify(
             fn (): bool => $this->evaluate($expression) == $expected,
             fn () => Assert::assertEquals(
                 $expected,
@@ -1495,7 +1546,7 @@ final readonly class Browser
 
     public function assertRequested(string $pattern, ?string $label = null): self
     {
-        $this->prove(
+        $this->verify(
             fn (): bool => $this->matchingRequests($pattern) !== [],
             fn () => Assert::assertNotEmpty($this->matchingRequests($pattern), "Expected a request matching \"{$pattern}\"."),
             "assertRequested(\"{$pattern}\")",
@@ -1508,7 +1559,7 @@ final readonly class Browser
 
     public function assertNotRequested(string $pattern, ?string $label = null): self
     {
-        $this->prove(
+        $this->verify(
             null,
             fn () => Assert::assertEmpty(
                 $this->matchingRequests($pattern),

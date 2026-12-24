@@ -24,6 +24,16 @@ public function test_guest_can_log_in(): void
 - `beat($label, $body)` — the one marker verb. Captures a "before" moment, runs `$body($browser)`, then captures a timed "after" moment. `$body` always runs — recording only ever changes whether a beat is photographed, never whether it happens — so a beat behaves identically whether or not `recording()` was called. Grouping several gestures under one beat (a compound filter, a multi-field form) is an editorial choice, not something counted for you. A beat opened inside another is part of the outer one: the outer label is the step, and the inner label is dropped. So a helper can label its own work with `beat()` and still be called from inside a caller's beat.
 - Gestures and waits caption themselves too, on a second line under the beat's label: `Click “Save”`, `Fill “Email” with "a@example.com"`, `Waiting until "Saved" is shown`. Whatever goes into a password field is masked. `waitForExpression()` takes a `label:`, since a script says little about what is being waited for.
 - Assertions caption themselves — no verb, no label, and they don't need to be inside a beat's closure. Every `assertX()` call captures its own proof moment while recording is active, in plain English: `"Dashboard" is shown`, `“Minimum” is "1"`. An element targeted by a selector is named by its aria-label, label, placeholder, title or short text. Every assertion takes a `label:` that replaces the caption, for when the automatic one says too little: `assertVisible('.results', label: 'The results are listed')`. The exact call is kept in the report's outline either way, and an assertion's `$message` stays its failure explanation.
+- `as($person)` — says who is at the browser from here on, for a story told by several people: `$this->loginAs($customer)->as('Customer')`. Each person is named on their steps, in a colour of their own. It is a label only; signing them in is still the test's job.
+- `prove($claim, $checks)` — proves something the page can't show, such as what was saved. `$checks` makes ordinary PHPUnit assertions:
+
+```php
+->prove('The order is saved as paid', function () use ($order): void {
+    self::assertSame('paid', $order->fresh()->status);
+})
+```
+
+The player dims the page and shows the claim over it, with the number of assertions that passed. Hover over the claim in the outline for the code that backs it. The checks run whether or not the test is recording, and a claim whose checks assert nothing fails, since it proved nothing.
 
 ### Recording from the start, and setup helpers
 
@@ -104,7 +114,7 @@ Set `TETRYON_SUITE_REPORT` and every recording-instrumented test in the process 
 TETRYON_SUITE_REPORT=1 vendor/bin/phpunit --testsuite Browser
 ```
 
-By default it's written to `tests/Browser/Artifacts/suite-report`; override the path with `TETRYON_SUITE_REPORT_PATH`. The combined report's sidebar lists every test with its pass/fail state, and opens on the first failure if there is one.
+By default it's written to `tests/Browser/Artifacts/suite-report`; override the path with `TETRYON_SUITE_REPORT_PATH`. The combined report lists every test with its pass/fail state behind its **Tests** button, and opens on the first failure if there is one.
 
 To see one, open the [TodoMVC live demo](https://vusys.github.io/tetryon/demo/todomvc/): Tetryon's own TodoMVC suite, recorded in CI against ten frameworks. See [Watch it run](todomvc.md#watch-it-run).
 
@@ -114,14 +124,14 @@ An ordinary test run pays nothing for this — accumulation and rendering are bo
 
 ## What's in the report
 
-- A header summary — pass/fail counts and a segmented progress bar.
-- A sidebar of every test, grouped by folder and then by class: `Tests\Browser\Auth\LoginFlowTest` sits under **Auth › Login flow**, below the namespace every test shares. Each group shows its test count, and any failures in red. A group opens when it holds a failure or the test on screen, and otherwise remembers whether you opened it. The filter matches titles and group names, and opens every group with a match.
-- An outline beside the screenshot: every step, with the assertions it makes beneath it. Each is ticked and greyed as playback passes it, so none is missed. Click one to jump to it, or hover over an assertion for the exact `Browser` call (`assertSee("1 item left")`). The player stays in view as the page scrolls through a long outline.
-- A timeline with one bar per beat. Each bar is as long as its step took and fills as playback moves through it, so a slow step looks slow. Click one to jump to that step.
-- What is happening right now, under the step's label: the gesture, the proof, or what the test is waiting for.
-- A footer, always in view, naming the Tetryon build that generated the report.
-- A large current-moment view: screenshot, caption, step count, time, a ring around the element a gesture is acting on, and for an assertion a green checkmark and a green ring around what it matched.
-- Player controls — Play/Pause, a 0.5×/1×/2×/4× speed selector, and Prev/Next between key moments (arrow keys, or Space to toggle play). Playback includes the in-between frames, follows the real gaps between frames, clamped at both ends — long enough to read a new caption, and otherwise no more than a second and a half on a page where nothing was changing (the report says how much it skipped) — and flows from one test straight into the next, so pressing Play turns the whole suite into a watchable run instead of a screenshot wall. Pause and scrub anywhere at any point.
+- A header with the test's title, the pass/fail counts and a segmented progress bar.
+- A list of every test, behind the **Tests** button, grouped by folder and then by class: `Tests\Browser\Auth\LoginFlowTest` sits under **Auth › Login flow**, below the namespace every test shares. Each group shows its test count, and any failures in red. A group opens when it holds a failure or the test on screen, and otherwise remembers whether you opened it. The filter matches titles and group names, and opens every group with a match.
+- An outline beside the screenshot: every step, with the assertions it makes beneath it. Each is ticked and greyed as playback passes it, so none is missed. Click one to jump to it, or hover over an assertion for the exact `Browser` call (`assertSee("1 item left")`). The outline scrolls on its own, so the picture never moves. The **Steps** button (or S) hides it to give the picture the whole width.
+- A timeline with one bar per beat. Each bar is as long as its step took and fills as playback moves through it, so a slow step looks slow. Click one to jump to that step. Bars match the colour beside their step in the outline: one colour per person when the test names them with `as()`, otherwise one per step in turn.
+- Subtitles under the picture: the step, and below it the gesture, what the test is waiting for, or the proof, on green once it passes and on red if it fails.
+- A line at the foot of the outline, naming the Tetryon build that generated the report.
+- The current moment's screenshot, as large as the window allows, with a ring around the element a gesture is acting on, and for an assertion a green ring around what it matched. The player zooms in on small targets; the **Zoom** button (or Z) turns that off.
+- Player controls — Play/Pause, a 0.5×/1×/2×/4× speed selector, and Prev/Next between key moments (arrow keys, or Space or a click on the picture to toggle play). Playback includes the in-between frames, follows the real gaps between frames, clamped at both ends — long enough to read a new caption, and otherwise no more than a second and a half on a page where nothing was changing (the report says how much it skipped) — and flows from one test straight into the next, so pressing Play turns the whole suite into a watchable run instead of a screenshot wall. Pause and scrub anywhere at any point.
 - A selector-attempts table on any moment where a gesture failed to resolve its target.
 - For a failing test: links to its console log, network log, page HTML, and BiDi trace, plus the same plain-text failure report `tetryon doctor` and stderr print on failure — captured once and shared, not re-queried from the driver.
 
