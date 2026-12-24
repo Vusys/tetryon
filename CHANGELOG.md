@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Pressing Option while a test launches Firefox no longer hangs it.** On macOS that key (Shift on Windows) opens Firefox's "Troubleshoot Mode" prompt, even headless, where nobody can answer it. The test then failed with "Timed out reading from the Firefox BiDi socket". Tetryon now tells Firefox to ignore the key.
+- **A Firefox that fails to finish starting is stopped** instead of being left running after the test.
+
 ## [0.9.0] - 2026-11-17
 
 A reused browser can now checkpoint the database too, so a test class seeds and logs in once. One change can break existing suites: `press()` only presses buttons now, so use `click()` for links and other elements.
