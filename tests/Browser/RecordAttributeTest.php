@@ -24,7 +24,7 @@ final class RecordAttributeTest extends StaticSiteTestCase
             ->finishedRecording('RecordAttributeTest::test', true, null, 'Fallback title');
 
         self::assertSame('Fallback title', $recording?->title);
-        self::assertSame('assertSee("Hello, Tetryon")', $recording->moments[0]->caption);
+        self::assertSame('"Hello, Tetryon" is shown', $recording->moments[0]->caption);
     }
 
     #[Record('Its own title')]

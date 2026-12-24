@@ -31,6 +31,15 @@ final class RecordingSession
 
     private ?string $currentLabel = null;
 
+    /** The label of the last beat opened, which outlives it: a proof after a beat belongs to it. */
+    private ?string $stepLabel = null;
+
+    private ?string $action = null;
+
+    private bool $waiting = false;
+
+    private float $waitingSince = 0.0;
+
     /** @var list<Moment> */
     private array $moments = [];
 
@@ -40,6 +49,9 @@ final class RecordingSession
     private ?string $lastHash = null;
 
     private string $lastImage = '';
+
+    /** How long a wait on an unchanging page goes on before it's worth a frame of its own. */
+    private const int NOTABLE_WAIT_MS = 300;
 
     private const int SETTLE_INTERVAL_MS = 100;
 
@@ -115,15 +127,39 @@ final class RecordingSession
         }
 
         $this->beatIndex++;
-        $this->currentLabel = $label;
+        $this->currentLabel = $this->stepLabel = $label;
+        $this->doing(null);
         $startedAt = microtime(true);
         $this->capture($label, $this->beatIndex, $this->beatIndex - 1, 0);
 
         $body();
 
         $durationMs = (int) round((microtime(true) - $startedAt) * 1000);
-        $this->capture(sprintf('%s · %dms', $label, $durationMs), $this->beatIndex, $this->beatIndex, $durationMs, settle: true);
+        $this->capture($label, $this->beatIndex, $this->beatIndex, $durationMs, settle: true);
         $this->currentLabel = null;
+    }
+
+    /** Say what the test is doing, captioning every frame from here until it does something else. */
+    public function doing(?string $action): void
+    {
+        $this->action = $action === null ? null : $this->readable($action);
+        $this->waiting = false;
+    }
+
+    /** As {@see doing()}, for a wait: the report shows it as one, and for how long. */
+    public function waiting(string $for): void
+    {
+        $this->doing($for);
+        $this->waiting = true;
+        $this->waitingSince = microtime(true);
+    }
+
+    /** UUIDs cut to their first block and long text cut short, so a caption can be read at a glance. */
+    private function readable(string $text): string
+    {
+        $text = (string) preg_replace('/\b([0-9a-f]{8})(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/i', '$1…', $text);
+
+        return mb_strlen($text) > 160 ? mb_substr($text, 0, 159).'…' : $text;
     }
 
     /**
@@ -165,8 +201,10 @@ final class RecordingSession
 
         // Nothing new to show: the same picture, and either no gesture or
         // the very gesture the last frame already marked out (a verb that
-        // probes its target twice).
-        if ($unchanged && ($overlay === null || $last?->overlay === $overlay)) {
+        // probes its target twice). A long wait is news even on a still page.
+        $notableWait = $this->waiting && $last?->action !== $this->action
+            && (microtime(true) - $this->waitingSince) * 1000 >= self::NOTABLE_WAIT_MS;
+        if ($unchanged && ! $notableWait && ($overlay === null || $last?->overlay === $overlay)) {
             return;
         }
 
@@ -179,6 +217,9 @@ final class RecordingSession
             atMs: $this->elapsedMs(),
             overlay: $overlay,
             key: $overlay !== null,
+            step: $this->stepLabel,
+            action: $this->action,
+            waiting: $this->waiting,
         );
     }
 
@@ -233,15 +274,22 @@ final class RecordingSession
      * A self-captioned proof moment for an assertion that just passed —
      * doesn't advance the beat counter, since it belongs to whichever beat
      * is currently open. $caption replaces the exact call as the moment's
-     * caption; the call stays in its assertions list either way.
+     * caption; the call stays in its assertions list either way. $mark says
+     * what to mark out in the frame, asked for once the page has settled.
+     *
+     * @param  (callable(): (array<string, mixed>|null))|null  $mark
      */
-    public function captureAssertion(string $description, ?string $caption = null): void
+    public function captureAssertion(string $description, ?string $caption = null, ?callable $mark = null): void
     {
+        $this->doing(null);
         if (! $this->active) {
             return;
         }
 
-        $this->capture($caption ?? $description, $this->beatIndex, $this->beatIndex, 0, verified: true, assertions: [$description], settle: true);
+        $caption = $this->readable($caption ?? $description);
+        $this->doing($caption);
+        $this->capture($caption, $this->beatIndex, $this->beatIndex, 0, verified: true, assertions: [$description], settle: true, mark: $mark);
+        $this->doing(null);
     }
 
     /**
@@ -249,17 +297,16 @@ final class RecordingSession
      * driver that just threw may be in a bad state. Carries the
      * selector-resolution trace when the failure was an
      * {@see ElementNotFoundException}, since that's only available here, not
-     * at teardown time. $caption defaults to the current beat's label
-     * (a gesture failure); pass the assertion's own description (e.g.
-     * `assertSee("...")`) for an assertion failure, so the report names what
-     * actually failed instead of falling back to the beat's label.
+     * at teardown time. $caption defaults to what was being done
+     * (a gesture failure); an assertion passes what it expected, with its
+     * exact call as $assertion, so the report names what actually failed.
      *
      * The exception this is called for is always rethrown by the caller
      * afterwards, which is what stops {@see runBeat()} from also appending
      * a neutral "after" moment for the same beat — this failure moment is
      * that beat's closing evidence.
      */
-    public function captureFailure(Throwable $exception, ?string $caption = null): void
+    public function captureFailure(Throwable $exception, ?string $caption = null, ?string $assertion = null): void
     {
         if (! $this->active) {
             return;
@@ -273,13 +320,16 @@ final class RecordingSession
 
         $this->moments[] = new Moment(
             screenshot: $screenshot,
-            caption: $caption ?? $this->currentLabel ?? 'Failed',
+            caption: $this->readable($caption ?? $this->action ?? $this->currentLabel ?? 'Failed'),
             stepIndex: $this->beatIndex,
             progress: max(0, $this->beatIndex - 1),
             durationMs: 0,
             outcome: 'failed',
             selectorFailure: $exception instanceof ElementNotFoundException ? $exception : null,
+            assertions: $assertion === null ? [] : [$assertion],
             atMs: $this->elapsedMs(),
+            step: $this->stepLabel,
+            action: $this->action,
         );
     }
 
@@ -290,6 +340,7 @@ final class RecordingSession
      */
     public function finish(string $testId, bool $passed, ?ArtifactBag $diagnostics, string $fallbackTitle): TestRecording
     {
+        $this->doing(null);
         $this->capture(
             $passed ? 'Passed' : 'Failed',
             $this->beatIndex,
@@ -311,6 +362,7 @@ final class RecordingSession
     /**
      * @param  'passed'|'failed'|null  $outcome
      * @param  list<string>  $assertions
+     * @param  (callable(): (array<string, mixed>|null))|null  $mark
      */
     private function capture(
         string $caption,
@@ -321,6 +373,7 @@ final class RecordingSession
         ?string $outcome = null,
         array $assertions = [],
         bool $settle = false,
+        ?callable $mark = null,
     ): void {
         // A test's first beat opens before anything has been visited.
         if ($this->loadedUrl() === 'about:blank') {
@@ -338,9 +391,15 @@ final class RecordingSession
             return;
         }
 
+        try {
+            $overlay = $mark === null ? null : $mark();
+        } catch (Throwable) {
+            $overlay = null;
+        }
+
         // The key moment supersedes an in-between frame of the same picture just before it.
         $last = $this->moments === [] ? null : $this->moments[count($this->moments) - 1];
-        if ($last instanceof Moment && ! $last->key && $last->screenshot === $screenshot) {
+        if ($last instanceof Moment && ! $last->key && ! $last->waiting && $last->screenshot === $screenshot) {
             array_pop($this->moments);
         }
 
@@ -354,6 +413,8 @@ final class RecordingSession
             verified: $verified,
             assertions: $assertions,
             atMs: $this->elapsedMs(),
+            overlay: $overlay,
+            step: $this->stepLabel,
         );
     }
 

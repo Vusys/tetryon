@@ -6,10 +6,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Recordings say what is happening.** Gestures and waits are captioned under the beat's label (`Click “Save”`, `Waiting until "Saved" is shown`), with password fields masked. The player gains an outline of every step and its assertions, ticked off as each is met; a timeline whose bars are as long as their steps; and a footer naming the Tetryon build. They replace the thumbnail strip.
+- **The report shows what each assertion matched.** A green ring marks the words or the element; a note gives the address, the tab title, or what is not on the page.
+- **`label:` on every assertion and on `waitForExpression()`**, to replace the automatic caption.
+
+### Changed
+
+- **Assertions are captioned in plain English**: `"Dashboard" is shown` rather than `assertSee("Dashboard")`. The exact call shows on hovering over it in the outline.
+
 ### Fixed
 
 - **Pressing Option while a test launches Firefox no longer hangs it.** On macOS that key (Shift on Windows) opens Firefox's "Troubleshoot Mode" prompt, even headless, where nobody can answer it. The test then failed with "Timed out reading from the Firefox BiDi socket". Tetryon now tells Firefox to ignore the key.
 - **A Firefox that fails to finish starting is stopped** instead of being left running after the test.
+- **The report's sidebar lists each folder once.** A folder with both tests and subfolders was repeated for every stretch of its own tests.
 
 ## [0.9.0] - 2026-11-17
 
