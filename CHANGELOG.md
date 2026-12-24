@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-24
+
+Recordings a person can follow without reading the test: plain-English captions, a mark on what each assertion matched, and a report player laid out like a video player. Also fixes a hang when Option or Shift is held while Firefox launches.
+
 ### Added
 
 - **Recordings say what is happening.** Gestures and waits are captioned under the beat's label (`Click “Save”`, `Waiting until "Saved" is shown`), with password fields masked. The player gains an outline of every step and its assertions, ticked off as each is met; a timeline whose bars are as long as their steps; and a footer naming the Tetryon build. They replace the thumbnail strip.
@@ -21,6 +25,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Pressing Option while a test launches Firefox no longer hangs it.** On macOS that key (Shift on Windows) opens Firefox's "Troubleshoot Mode" prompt, even headless, where nobody can answer it. The test then failed with "Timed out reading from the Firefox BiDi socket". Tetryon now tells Firefox to ignore the key.
 - **A Firefox that fails to finish starting is stopped** instead of being left running after the test.
 - **The report's sidebar lists each folder once.** A folder with both tests and subfolders was repeated for every stretch of its own tests.
+- **Play restarts a finished test** instead of doing nothing.
 
 ## [0.9.0] - 2026-11-17
 
@@ -307,7 +312,8 @@ first-class Laravel integration.
   and a writable artifact directory — and prints a report with fix hints,
   exiting non-zero if anything is wrong.
 
-[Unreleased]: https://github.com/Vusys/tetryon/compare/v0.9.0...master
+[Unreleased]: https://github.com/Vusys/tetryon/compare/v0.10.0...master
+[0.10.0]: https://github.com/Vusys/tetryon/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/Vusys/tetryon/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/Vusys/tetryon/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/Vusys/tetryon/compare/v0.7.1...v0.8.0
