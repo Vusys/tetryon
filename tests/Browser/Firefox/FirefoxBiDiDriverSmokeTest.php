@@ -7,6 +7,7 @@ namespace Vusys\Tetryon\Tests\Browser\Firefox;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\TestCase;
 use Vusys\Tetryon\Firefox\ConsoleMessage;
+use Vusys\Tetryon\Firefox\Exception\BiDiException;
 use Vusys\Tetryon\Firefox\Exception\FirefoxBinaryNotFoundException;
 use Vusys\Tetryon\Firefox\FirefoxBiDiDriver;
 use Vusys\Tetryon\Firefox\FirefoxBinary;
@@ -71,6 +72,27 @@ final class FirefoxBiDiDriverSmokeTest extends TestCase
         );
 
         self::assertStringContainsString('browsingContext.navigate', (string) $this->driver->trace());
+    }
+
+    public function test_a_firefox_that_never_finishes_starting_is_not_left_running(): void
+    {
+        // Safe mode opens a modal prompt before the first window, so the
+        // session is never created: the real thing, on demand.
+        $marker = 'about:blank#'.bin2hex(random_bytes(8));
+        $driver = new FirefoxBiDiDriver(new LaunchOptions(
+            headless: true,
+            connectTimeout: 3.0,
+            extraArguments: ['-safe-mode', $marker],
+        ));
+
+        try {
+            $driver->start();
+            self::fail('Expected Firefox to hang on its safe mode prompt.');
+        } catch (BiDiException $e) {
+            self::assertStringContainsString('Timed out', $e->getMessage());
+        }
+
+        self::assertStringNotContainsString($marker, (string) shell_exec('ps -axww -o command'));
     }
 
     public function test_it_types_into_a_field_and_clicks_a_button(): void

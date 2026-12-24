@@ -146,29 +146,37 @@ final class FirefoxBiDiDriver implements NodeLocator, VisibilityProbe
         }
 
         $this->process = FirefoxProcess::launch($this->options, $this->logger);
-        $this->socket = WebSocketClient::connect(
-            $this->process->bidiUrl.'/session',
-            $this->options->connectTimeout,
-        );
-        $this->bidi = new BiDiConnection($this->socket, $this->logger, $this->trace);
 
-        $this->bidi->send('session.new', ['capabilities' => ['alwaysMatch' => [
-            // Firefox's default is to dismiss a dialog behind the test's back,
-            // which silently sends every journey down the "cancel" branch. Take
-            // ownership instead: the dialogs the test arranged an answer for get
-            // it, and the ones it didn't are dismissed *and reported*. Leaving
-            // beforeunload to the browser keeps navigation from wedging on a
-            // guard no test asked about.
-            'unhandledPromptBehavior' => ['default' => 'ignore', 'beforeUnload' => 'accept'],
-        ]]]);
-        $this->bidi->subscribe(
-            'log.entryAdded',
-            'network.beforeRequestSent',
-            'network.responseCompleted',
-            'browsingContext.userPromptOpened',
-        );
-        $this->bidi->listen($this->onEvent(...));
-        $this->context = $this->resolveFirstContext();
+        try {
+            $this->socket = WebSocketClient::connect(
+                $this->process->bidiUrl.'/session',
+                $this->options->connectTimeout,
+            );
+            $this->bidi = new BiDiConnection($this->socket, $this->logger, $this->trace);
+
+            $this->bidi->send('session.new', ['capabilities' => ['alwaysMatch' => [
+                // Firefox's default is to dismiss a dialog behind the test's back,
+                // which silently sends every journey down the "cancel" branch. Take
+                // ownership instead: the dialogs the test arranged an answer for get
+                // it, and the ones it didn't are dismissed *and reported*. Leaving
+                // beforeunload to the browser keeps navigation from wedging on a
+                // guard no test asked about.
+                'unhandledPromptBehavior' => ['default' => 'ignore', 'beforeUnload' => 'accept'],
+            ]]]);
+            $this->bidi->subscribe(
+                'log.entryAdded',
+                'network.beforeRequestSent',
+                'network.responseCompleted',
+                'browsingContext.userPromptOpened',
+            );
+            $this->bidi->listen($this->onEvent(...));
+            $this->context = $this->resolveFirstContext();
+        } catch (Throwable $e) {
+            // The caller never gets a driver to stop, so Firefox would outlive the test.
+            $this->stop();
+
+            throw $e;
+        }
     }
 
     public function navigate(string $url): void

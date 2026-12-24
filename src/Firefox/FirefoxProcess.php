@@ -62,8 +62,13 @@ final class FirefoxProcess
 
         $logger->info('Launching Firefox: {binary}', ['binary' => $binary]);
 
+        // Holding Option (macOS) or Shift (Windows) while Firefox launches opens
+        // its "Troubleshoot Mode" prompt, even headless. Nobody can answer it, so
+        // a key pressed in another window at the wrong moment hung the test.
+        $environment = [...getenv(), 'MOZ_DISABLE_SAFE_MODE_KEY' => '1'];
+
         $pipes = [];
-        $process = proc_open($arguments, $descriptors, $pipes);
+        $process = proc_open($arguments, $descriptors, $pipes, null, $environment);
         if (! is_resource($process)) {
             $profile->delete();
             throw new FirefoxException('Failed to start Firefox via proc_open().');
