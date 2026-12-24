@@ -15,7 +15,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - **The report is laid out around the picture.** The screenshot fills the window and stays put while the steps scroll beside it, or can be hidden with the Steps button or S. The step and what it proves are large subtitles below the picture. The list of tests moves behind a Tests button. Clicking the picture plays or pauses.
-- **The timeline and the outline are colour coded**, by person or by step, so a bar can be matched to its step.
+- **The timeline and the outline are colour coded**, by person, or by how far through the test a step is.
 
 ## [0.10.0] - 2026-12-24
 
