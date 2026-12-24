@@ -51,6 +51,21 @@ final class ReportManifestTest extends TestCase
         self::assertSame([], $this->test($manifest, 2)['group']);
     }
 
+    public function test_a_folder_split_up_by_its_subfolders_is_listed_once(): void
+    {
+        $manifest = ReportManifest::build([
+            $this->recording('Tests\\Browser\\Orders\\ListTest::test_one'),
+            $this->recording('Tests\\Browser\\Orders\\Refunds\\ShowTest::test_two'),
+            $this->recording('Tests\\Browser\\Orders\\SearchTest::test_three'),
+            $this->recording('Tests\\Browser\\Users\\ListTest::test_four'),
+        ], [['1.webp'], ['2.webp'], ['3.webp'], ['4.webp']], [null, null, null, null]);
+
+        $tests = array_map(fn (int $index): array => $this->test($manifest, $index), range(0, 3));
+
+        self::assertSame([['Orders', 'List'], ['Orders', 'Search'], ['Orders / Refunds', 'Show'], ['Users', 'List']], array_column($tests, 'group'));
+        self::assertSame([1, 2, 3, 4], array_column($tests, 'index'));
+    }
+
     public function test_it_groups_one_folder_of_tests_by_class_alone(): void
     {
         $manifest = ReportManifest::build([

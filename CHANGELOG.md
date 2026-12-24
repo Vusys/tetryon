@@ -15,6 +15,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **Assertions are captioned in plain English**: `"Dashboard" is shown` rather than `assertSee("Dashboard")`. The exact call shows on hovering over it in the outline.
 
+### Fixed
+
+- **The report's sidebar lists each folder once.** A folder with both tests and subfolders was repeated for every stretch of its own tests.
+
 ## [0.9.0] - 2026-11-17
 
 A reused browser can now checkpoint the database too, so a test class seeds and logs in once. One change can break existing suites: `press()` only presses buttons now, so use `click()` for links and other elements.
