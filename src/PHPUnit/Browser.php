@@ -60,6 +60,39 @@ final readonly class Browser
         .' || (field ? "" : clean(this.innerText)) || (["checkbox", "radio"].includes(this.type) ? clean(this.value) : "") || clean(this.getAttribute("name"));'
         .' return name.length > 40 ? name.slice(0, 39) + "…" : name; }';
 
+    /**
+     * Where a proof is on the page, for the report to mark out. `seen` is false
+     * when the box is scrolled away, clipped, or covered by something else.
+     */
+    private const string BOX_SCRIPT = 'const box = (b, el) => { const hit = el.getRootNode().elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);'
+        .' return { x: b.x, y: b.y, w: b.width, h: b.height, vw: innerWidth, vh: innerHeight,'
+        .' seen: !!hit && (el.contains(hit) || hit.contains(el)) }; };';
+
+    /** The element itself, or its label when a styled control hides the real one. */
+    private const string ELEMENT_BOX_SCRIPT = 'function(){ '.self::BOX_SCRIPT
+        .' const el = [this, ...(this.labels || [])].find((e) => e.getBoundingClientRect().width > 0 && getComputedStyle(e).opacity !== "0");'
+        .' return el ? JSON.stringify(box(el.getBoundingClientRect(), el)) : null; }';
+
+    /**
+     * The first occurrence of $text that can be seen, or failing that the
+     * first there is. Goes down only into elements whose text has it, to the
+     * smallest one, then to the words themselves when one text node has them all.
+     */
+    private const string TEXT_BOX_BODY = self::BOX_SCRIPT
+        .' const words = (el) => { const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let node;'
+        .'  while (node = walker.nextNode()) { const at = node.data.toLowerCase().indexOf(text.toLowerCase());'
+        .'   if (at !== -1 && at + text.length <= node.length) { const range = document.createRange();'
+        .'    range.setStart(node, at); range.setEnd(node, at + text.length); return range.getBoundingClientRect(); } }'
+        .'  return el.getBoundingClientRect(); };'
+        .' let first = null;'
+        .' const search = (el) => { if (!(el.innerText || "").includes(text) || !el.checkVisibility({ visibilityProperty: true })) return null;'
+        .'  let inside = false; for (const child of el.children) { const found = search(child); if (found && found.seen) return found; inside = inside || !!found; }'
+        .'  if (inside) return first; const found = box(words(el), el); first = first || found; return found; };'
+        .' const roots = [r]; for (const root of roots) {'
+        .'  for (const el of root === r ? [r] : root.children) { const found = search(el); if (found && found.seen) return JSON.stringify(found); }'
+        .'  for (const el of root.querySelectorAll("*")) { if (el.shadowRoot) roots.push(el.shadowRoot); } }'
+        .' return first ? JSON.stringify(first) : null;';
+
     private const string SET_PICKER_VALUE_SCRIPT = 'function(value){ this.value = value;'
         .' this.dispatchEvent(new Event("input", { bubbles: true }));'
         .' this.dispatchEvent(new Event("change", { bubbles: true })); return this.value; }';
@@ -306,10 +339,14 @@ final readonly class Browser
      * $label replaces it outright. The exact $call still heads the moment's
      * assertions list.
      *
+     * $mark says what the report marks out as the proof; without one it is the
+     * element $target resolves to. Called only while recording.
+     *
      * @param  (callable(): bool)|null  $holds  null to assert at once, without waiting
      * @param  callable(): mixed  $assert
+     * @param  (callable(): (array<string, mixed>|null))|null  $mark
      */
-    private function prove(?callable $holds, callable $assert, string $call, string $phrase, ?string $target = null, ?string $label = null): void
+    private function prove(?callable $holds, callable $assert, string $call, string $phrase, ?string $target = null, ?string $label = null, ?callable $mark = null): void
     {
         if ($holds !== null) {
             $waitingFor = strtr($phrase, ['{name}' => $this->quoteName($target ?? '')]);
@@ -328,7 +365,51 @@ final readonly class Browser
         $this->assertionLog->record($call);
         $this->recording->captureAssertion($call, $label ?? strtr($phrase, [
             '{name}' => $target === null ? '' : $this->quoteName($this->nameOf($target) ?? $target),
-        ]));
+        ]), $mark ?? ($target === null ? null : fn (): ?array => $this->elementMark($target)));
+    }
+
+    /** @return array<string, mixed>|null */
+    private function elementMark(string $target): ?array
+    {
+        $element = $this->resolveNow($target);
+
+        return $element instanceof ElementReference
+            ? $this->boxMark($this->driver->callFunctionOn($element, self::ELEMENT_BOX_SCRIPT))
+            : null;
+    }
+
+    /** @return array<string, mixed>|null */
+    private function textMark(string $text): ?array
+    {
+        return $this->boxMark($this->scope instanceof ElementReference
+            ? $this->driver->callFunctionOn($this->scope, 'function(text){ const r = this; '.self::TEXT_BOX_BODY.' }', $text)
+            : $this->driver->evaluateScript('(function(text){ const r = document.body; '.self::TEXT_BOX_BODY.' })('.json_encode($text, JSON_THROW_ON_ERROR).')'));
+    }
+
+    /**
+     * A measured box as a mark, or a note when a screenshot can't show it.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function boxMark(mixed $json): ?array
+    {
+        $box = is_string($json) ? json_decode($json, true) : null;
+        if (! is_array($box)) {
+            return null;
+        }
+
+        /** @var array<string, mixed> $box */
+        return $box['seen'] === true ? ['proof' => true, ...$box] : $this->noteMark('On the page, outside this view');
+    }
+
+    /**
+     * For a proof with no place on the page: its address, or what isn't there.
+     *
+     * @return array{proof: true, note: string}
+     */
+    private function noteMark(string $note): array
+    {
+        return ['proof' => true, 'note' => $note];
     }
 
     private function quoteName(string $name): string
@@ -1052,6 +1133,7 @@ final readonly class Browser
             "assertSee(\"{$text}\")",
             "\"{$text}\" is shown",
             label: $label,
+            mark: fn (): ?array => $this->textMark($text),
         );
 
         return $this;
@@ -1065,6 +1147,7 @@ final readonly class Browser
             "assertDontSee(\"{$text}\")",
             "\"{$text}\" is not shown",
             label: $label,
+            mark: fn (): array => $this->noteMark("Not on the page: \"{$text}\""),
         );
 
         return $this;
@@ -1079,6 +1162,7 @@ final readonly class Browser
             "assertUrlIs(\"{$url}\")",
             "The address is {$url}",
             label: $label,
+            mark: fn (): array => $this->noteMark("Address: {$expected}"),
         );
 
         return $this;
@@ -1092,6 +1176,7 @@ final readonly class Browser
             "assertPathIs(\"{$path}\")",
             "The page is {$path}",
             label: $label,
+            mark: fn (): array => $this->noteMark("Address: {$path}"),
         );
 
         return $this;
@@ -1105,6 +1190,7 @@ final readonly class Browser
             "assertTitleIs(\"{$title}\")",
             "The page is titled \"{$title}\"",
             label: $label,
+            mark: fn (): array => $this->noteMark("Tab title: {$title}"),
         );
 
         return $this;
@@ -1147,6 +1233,7 @@ final readonly class Browser
             '{name} is not visible',
             $target,
             label: $label,
+            mark: fn (): array => $this->noteMark("Not visible: {$this->quoteName($target)}"),
         );
 
         return $this;
@@ -1164,6 +1251,7 @@ final readonly class Browser
             "assertTextNear(\"{$near}\", \"{$text}\")",
             "\"{$text}\" is shown near \"{$near}\"",
             label: $label,
+            mark: fn (): ?array => $this->textMark($text),
         );
 
         return $this;

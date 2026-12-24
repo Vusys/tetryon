@@ -417,6 +417,8 @@ final class ReportRenderer
         @keyframes frame-in { from { opacity: 0; } to { opacity: 1; } }
         #overlay { position: absolute; inset: 0; pointer-events: none; line-height: 1.3; }
         .gesture-ring { position: absolute; border: 2px solid var(--accent); border-radius: 6px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent); animation: ring-in 320ms ease-out; }
+        .gesture-ring.is-proof { border: none; border-radius: 2px; outline: 3px solid var(--passed); outline-offset: 3px; box-shadow: 0 0 0 7px color-mix(in srgb, var(--passed) 25%, transparent); }
+        .proof-note { position: absolute; top: 12px; left: 50%; max-width: 90%; padding: 6px 14px; overflow: hidden; transform: translateX(-50%); background: #fff; color: #0f172a; border: 2px solid var(--passed); border-radius: 6px; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
         @keyframes ring-in { from { transform: scale(1.35); opacity: 0; } to { transform: scale(1); opacity: 1; } }
         .gesture-options { position: absolute; margin: 4px 0 0; padding: 4px 0; list-style: none; min-width: 140px; max-height: 60%; overflow: hidden; background: #fff; color: #0f172a; border: 1px solid #94a3b8; border-radius: 6px; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25); font-size: 13px; }
         .gesture-options li { padding: 3px 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -818,12 +820,16 @@ final class ReportRenderer
             }
 
             function renderOverlay(o) {
+                if (o && o.note) {
+                    els.overlay.innerHTML = '<div class="proof-note">' + escapeHtml(o.note) + '</div>';
+                    return;
+                }
                 if (!o || !o.vw || !o.vh || !o.w || !o.h) {
                     els.overlay.innerHTML = '';
                     return;
                 }
                 var pct = function (value, of) { return (value / of * 100) + '%'; };
-                var html = '<div class="gesture-ring" style="left:' + pct(o.x, o.vw) + ';top:' + pct(o.y, o.vh)
+                var html = '<div class="gesture-ring' + (o.proof ? ' is-proof' : '') + '" style="left:' + pct(o.x, o.vw) + ';top:' + pct(o.y, o.vh)
                     + ';width:' + pct(o.w, o.vw) + ';height:' + pct(o.h, o.vh) + '"></div>';
                 if (o.options) {
                     html += '<ul class="gesture-options" style="left:' + pct(o.x, o.vw) + ';top:' + pct(o.y + o.h, o.vh)

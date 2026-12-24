@@ -9,6 +9,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - **Recordings say what is happening.** Gestures and waits are captioned under the beat's label (`Click “Save”`, `Waiting until "Saved" is shown`), with password fields masked. The player gains an outline of every step and its assertions, ticked off as each is met; a timeline whose bars are as long as their steps; and a footer naming the Tetryon build. They replace the thumbnail strip.
+- **The report shows what each assertion matched.** A green ring marks the words or the element; a note gives the address, the tab title, or what is not on the page.
 - **`label:` on every assertion and on `waitForExpression()`**, to replace the automatic caption.
 
 ### Changed

@@ -274,9 +274,12 @@ final class RecordingSession
      * A self-captioned proof moment for an assertion that just passed —
      * doesn't advance the beat counter, since it belongs to whichever beat
      * is currently open. $caption replaces the exact call as the moment's
-     * caption; the call stays in its assertions list either way.
+     * caption; the call stays in its assertions list either way. $mark says
+     * what to mark out in the frame, asked for once the page has settled.
+     *
+     * @param  (callable(): (array<string, mixed>|null))|null  $mark
      */
-    public function captureAssertion(string $description, ?string $caption = null): void
+    public function captureAssertion(string $description, ?string $caption = null, ?callable $mark = null): void
     {
         $this->doing(null);
         if (! $this->active) {
@@ -285,7 +288,7 @@ final class RecordingSession
 
         $caption = $this->readable($caption ?? $description);
         $this->doing($caption);
-        $this->capture($caption, $this->beatIndex, $this->beatIndex, 0, verified: true, assertions: [$description], settle: true);
+        $this->capture($caption, $this->beatIndex, $this->beatIndex, 0, verified: true, assertions: [$description], settle: true, mark: $mark);
         $this->doing(null);
     }
 
@@ -359,6 +362,7 @@ final class RecordingSession
     /**
      * @param  'passed'|'failed'|null  $outcome
      * @param  list<string>  $assertions
+     * @param  (callable(): (array<string, mixed>|null))|null  $mark
      */
     private function capture(
         string $caption,
@@ -369,6 +373,7 @@ final class RecordingSession
         ?string $outcome = null,
         array $assertions = [],
         bool $settle = false,
+        ?callable $mark = null,
     ): void {
         // A test's first beat opens before anything has been visited.
         if ($this->loadedUrl() === 'about:blank') {
@@ -384,6 +389,12 @@ final class RecordingSession
             $screenshot = $this->shoot();
         } catch (Throwable) {
             return;
+        }
+
+        try {
+            $overlay = $mark === null ? null : $mark();
+        } catch (Throwable) {
+            $overlay = null;
         }
 
         // The key moment supersedes an in-between frame of the same picture just before it.
@@ -402,6 +413,7 @@ final class RecordingSession
             verified: $verified,
             assertions: $assertions,
             atMs: $this->elapsedMs(),
+            overlay: $overlay,
             step: $this->stepLabel,
         );
     }

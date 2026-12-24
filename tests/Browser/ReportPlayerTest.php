@@ -41,10 +41,10 @@ final class ReportPlayerTest extends BrowserTestCase
         $moments = [
             new Moment('', 'Open the page', 1, 0, 0, atMs: 0, step: 'Open the page'),
             new Moment('', 'Open the page', 1, 0, 0, atMs: 2000, key: false, step: 'Open the page', action: 'Waiting until "Ready" is shown', waiting: true),
-            new Moment('', '"Ready" is shown', 1, 1, 0, verified: true, assertions: ['assertSee("Ready")'], atMs: 8000, step: 'Open the page'),
+            new Moment('', '"Ready" is shown', 1, 1, 0, verified: true, assertions: ['assertSee("Ready")'], atMs: 8000, overlay: ['proof' => true, 'x' => 10, 'y' => 10, 'w' => 50, 'h' => 10, 'vw' => 100, 'vh' => 100], step: 'Open the page'),
             new Moment('', 'Save', 2, 1, 0, atMs: 9000, step: 'Save'),
             new Moment('', 'Save', 2, 1, 0, atMs: 9500, step: 'Save', action: 'Click “Save”'),
-            new Moment('', '"Saved" is shown', 2, 2, 0, verified: true, assertions: ['assertSee("Saved")'], atMs: 9900, step: 'Save'),
+            new Moment('', '"Saved" is shown', 2, 2, 0, verified: true, assertions: ['assertSee("Saved")'], atMs: 9900, overlay: ['proof' => true, 'note' => 'Address: /<saved>'], step: 'Save'),
             new Moment('', 'Passed', 2, 2, 0, outcome: 'passed', atMs: 10000, step: 'Save'),
         ];
         $manifest = ReportManifest::build([new TestRecording('A::test', 'A', true, $moments)], [array_fill(0, 7, 'a.png')], [null]);
@@ -92,6 +92,17 @@ final class ReportPlayerTest extends BrowserTestCase
             ->waitForExpression("document.getElementById('action').textContent === 'Passed'", 15_000)
             ->assertExpressionEquals($this->fills(), '100%,100%')
             ->assertExpressionEquals("document.querySelectorAll('#steps .step.is-done').length", 2);
+    }
+
+    public function test_a_proof_is_ringed_or_noted_over_the_frame(): void
+    {
+        $this->browser()->visit('/index.html')
+            ->press('Next moment')
+            ->assertExpressionEquals("document.querySelector('#overlay .gesture-ring.is-proof').style.width", '50%')
+            ->click('#steps [data-moment-index="5"]')
+            ->assertExpressionEquals("document.getElementById('overlay').textContent", 'Address: /<saved>')
+            ->press('Next moment')
+            ->assertExpressionEquals("document.getElementById('overlay').innerHTML", '');
     }
 
     public function test_play_restarts_a_finished_test(): void

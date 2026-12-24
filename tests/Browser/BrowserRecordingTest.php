@@ -244,6 +244,40 @@ final class BrowserRecordingTest extends TestCase
         self::assertSame(['assertExpression("document.title === "Recording"")'], $moments[3]->assertions);
     }
 
+    public function test_a_proof_marks_what_it_matched(): void
+    {
+        $browser = $this->recordingBrowser('/recording.html');
+        $browser->evaluate('document.body.insertAdjacentHTML("beforeend",'
+            .' `<p hidden>Total: 42</p><p id="total" style="margin:0"><b>Total</b>: 42 items</p><p id="caps" style="text-transform:uppercase">loud words</p><p style="margin-top:3000px">Far below</p>`)');
+        $rect = static fn (string $id): string => "(() => { const r = document.getElementById('{$id}').getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join() })()";
+        $total = $browser->evaluate($rect('total'));
+        $colour = $browser->evaluate($rect('colour'));
+
+        $browser->assertSee('42 items')
+            ->assertSee('Total: 42')
+            ->assertSee('LOUD')
+            ->assertSelected('Colour', 'Red')
+            ->assertSee('Far below')
+            ->assertPathIs('/recording.html')
+            ->assertDontSee('Nowhere');
+
+        $marks = array_map(static fn (Moment $moment): array => $moment->overlay ?? [], $this->finished($browser)->moments);
+        $box = static fn (array $mark): string => implode(',', array_map(static fn (string $key): int => is_numeric($mark[$key]) ? (int) round((float) $mark[$key]) : -1, ['x', 'y', 'w', 'h']));
+
+        // Only the words, on the line of the visible paragraph and not the hidden one.
+        self::assertGreaterThan(0, $marks[0]['w']);
+        self::assertLessThan(200, $marks[0]['w']);
+        self::assertTrue($marks[0]['proof']);
+        // Words split across elements: the smallest element that has them all.
+        self::assertSame($total, $box($marks[1]));
+        self::assertGreaterThan(0, $marks[2]['w']);
+        self::assertSame($colour, $box($marks[3]));
+        self::assertSame(
+            ['On the page, outside this view', 'Address: /recording.html', 'Not on the page: "Nowhere"'],
+            array_column(array_slice($marks, 4, 3), 'note'),
+        );
+    }
+
     public function test_each_gesture_says_what_it_does(): void
     {
         $browser = $this->recordingBrowser('/recording.html');
