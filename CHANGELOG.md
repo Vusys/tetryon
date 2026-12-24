@@ -6,6 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`prove($claim, $checks)`** shows a check made outside the page, such as what was saved, in the recording. `$checks` makes ordinary PHPUnit assertions; the player shows the claim over the dimmed page. It fails if `$checks` asserts nothing.
+- **`as($person)`** names who is at the browser, for tests told by several people. Each person's steps get a colour of their own.
+- **The player zooms in on small targets**, so a ringed word or button can be read. The Zoom button or Z turns it off.
+
+### Changed
+
+- **The report is laid out around the picture.** The screenshot fills the window and stays put while the steps scroll beside it, or can be hidden with the Steps button or S. The step and what it proves are large subtitles below the picture. The list of tests moves behind a Tests button. Clicking the picture plays or pauses.
+- **The timeline and the outline are colour coded**, by person, or by how far through the test a step is.
+
 ## [0.10.0] - 2026-12-24
 
 Recordings a person can follow without reading the test: plain-English captions, a mark on what each assertion matched, and a report player laid out like a video player. Also fixes a hang when Option or Shift is held while Firefox launches.

@@ -41,7 +41,7 @@ final class ReportPlayerTest extends BrowserTestCase
         $moments = [
             new Moment('', 'Open the page', 1, 0, 0, atMs: 0, step: 'Open the page'),
             new Moment('', 'Open the page', 1, 0, 0, atMs: 2000, key: false, step: 'Open the page', action: 'Waiting until "Ready" is shown', waiting: true),
-            new Moment('', '"Ready" is shown', 1, 1, 0, verified: true, assertions: ['assertSee("Ready")'], atMs: 8000, overlay: ['proof' => true, 'x' => 10, 'y' => 10, 'w' => 50, 'h' => 10, 'vw' => 100, 'vh' => 100], step: 'Open the page'),
+            new Moment('', '"Ready" is shown', 1, 1, 0, verified: true, assertions: ['assertSee("Ready")'], atMs: 8000, overlay: ['proof' => true, 'x' => 10, 'y' => 10, 'w' => 25, 'h' => 10, 'vw' => 100, 'vh' => 100], step: 'Open the page'),
             new Moment('', 'Save', 2, 1, 0, atMs: 9000, step: 'Save'),
             new Moment('', 'Save', 2, 1, 0, atMs: 9500, step: 'Save', action: 'Click “Save”'),
             new Moment('', '"Saved" is shown', 2, 2, 0, verified: true, assertions: ['assertSee("Saved")'], atMs: 9900, overlay: ['proof' => true, 'note' => 'Address: /<saved>'], step: 'Save'),
@@ -72,6 +72,8 @@ final class ReportPlayerTest extends BrowserTestCase
         $this->browser()->visit('/index.html')
             ->assertExpressionEquals("Array.from(document.querySelectorAll('#timeline button'), (b) => b.style.flexGrow).join(',')", '9000,1000')
             ->assertExpressionEquals($this->fills(), '0%,0%')
+            ->assertExpressionEquals("Array.from(document.querySelectorAll('#timeline button'), (e) => e.style.getPropertyValue('--actor')).join()", 'oklch(0.6 0.15 305),oklch(0.6 0.15 180)')
+            ->assertExpressionEquals("Array.from(document.querySelectorAll('#steps .rail'), (e) => e.style.getPropertyValue('--actor')).join()", 'oklch(0.6 0.15 305),oklch(0.6 0.15 180)')
             ->click('#steps [data-step="1"]')
             ->assertExpressionEquals($this->fills(), '100%,0%')
             ->press('Next moment')
@@ -98,7 +100,7 @@ final class ReportPlayerTest extends BrowserTestCase
     {
         $this->browser()->visit('/index.html')
             ->press('Next moment')
-            ->assertExpressionEquals("document.querySelector('#overlay .gesture-ring.is-proof').style.width", '50%')
+            ->assertExpressionEquals("document.querySelector('#overlay .gesture-ring.is-proof').style.width", '25%')
             ->click('#steps [data-moment-index="5"]')
             ->assertExpressionEquals("document.getElementById('overlay').textContent", 'Address: /<saved>')
             ->press('Next moment')
@@ -134,7 +136,7 @@ final class ReportPlayerTest extends BrowserTestCase
             ->assertExpressionEquals($this->fills(), '100%,90%');
     }
 
-    public function test_a_long_test_scrolls_the_page_and_nothing_inside_it(): void
+    public function test_a_long_test_scrolls_its_steps_and_never_the_picture(): void
     {
         $moments = [];
         foreach (range(1, 40) as $step) {
@@ -142,16 +144,63 @@ final class ReportPlayerTest extends BrowserTestCase
                 $moments[] = new Moment('', "\"A fairly long piece of text number {$step}.{$proof}\" is shown", $step, 0, 0, verified: true, assertions: ['assertSee()'], atMs: $step * 1000 + $proof, step: "Step {$step} has a label long enough to wrap");
             }
         }
-        $manifest = ReportManifest::build([new TestRecording('A::test', 'A', true, $moments)], [array_fill(0, 120, 'a.png')], [null]);
+        $manifest = ReportManifest::build([new TestRecording('A::test', str_repeat('A title too long for one line ', 20), true, $moments)], [array_fill(0, 120, 'a.png')], [null]);
         file_put_contents($this->reportPath.'/index.html', ReportRenderer::renderHtml($manifest));
 
-        $scrollers = "Array.from(document.querySelectorAll('main, main *')).filter((e) => ['auto', 'scroll'].includes(getComputedStyle(e).overflowX) || ['auto', 'scroll'].includes(getComputedStyle(e).overflowY)).length";
+        $scrollers = "Array.from(document.querySelectorAll('main, main *')).filter((e) => e.scrollHeight > e.clientHeight && getComputedStyle(e).overflowY === 'auto').map((e) => e.id).join()";
         $this->browser()->visit('/index.html')
-            ->assertExpressionEquals($scrollers, 0)
-            ->assertExpression('document.documentElement.scrollWidth <= document.documentElement.clientWidth')
-            ->assertExpression('document.documentElement.scrollHeight > innerHeight')
-            ->scrollToBottom()
-            ->assertExpression("document.getElementById('play').getBoundingClientRect().top >= 0 && document.getElementById('play').getBoundingClientRect().bottom <= innerHeight");
+            ->assertExpressionEquals($scrollers, 'outline')
+            ->assertExpression('document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight')
+            ->assertExpression("document.getElementById('outline').scrollWidth <= document.getElementById('outline').clientWidth")
+            ->assertExpression("document.getElementById('test-title').getBoundingClientRect().height < 40")
+            ->assertExpression("document.getElementById('generator').getBoundingClientRect().height > 30")
+            ->click('#timeline [data-step="38"]')
+            ->assertExpression("document.getElementById('outline').scrollTop > 0")
+            ->assertExpression("document.querySelector('#outline h2').getBoundingClientRect().top === document.getElementById('outline').getBoundingClientRect().top")
+            ->assertExpression("document.getElementById('play').getBoundingClientRect().bottom <= innerHeight");
+    }
+
+    public function test_the_picture_grows_when_the_steps_are_hidden_and_plays_when_clicked(): void
+    {
+        $this->browser()->visit('/index.html')
+            ->assertVisible('#start')
+            ->click('#steps-toggle')
+            ->assertExpression("document.getElementById('player').getBoundingClientRect().width === innerWidth")
+            ->click('#stage')
+            ->assertExpressionEquals("document.getElementById('play').getAttribute('aria-pressed')", 'true')
+            ->assertExpressionEquals("document.getElementById('start').hidden", true);
+    }
+
+    public function test_a_small_target_is_zoomed_in_on_until_zoom_is_turned_off(): void
+    {
+        $zoom = "getComputedStyle(document.getElementById('camera')).getPropertyValue('--zoom')";
+
+        $this->browser()->visit('/index.html')
+            ->assertExpressionEquals($zoom, '1')
+            ->click('#next')
+            ->assertExpressionEquals($zoom, '2')
+            ->click('#zoom')
+            ->assertExpressionEquals($zoom, '1');
+    }
+
+    public function test_people_are_named_and_a_claim_is_shown_without_its_code(): void
+    {
+        $moments = [
+            new Moment('', 'Send it', 1, 0, 0, atMs: 0, step: 'Send it', actor: 'Customer'),
+            new Moment('', 'Send it', 1, 1, 0, atMs: 500, step: 'Send it', actor: 'Customer'),
+            new Moment('', 'Answer it', 2, 1, 0, atMs: 900, step: 'Answer it', actor: 'Reviewer'),
+            new Moment('', 'It is <saved>', 2, 2, 0, verified: true, assertions: ['assertTrue($saved)'], atMs: 1200, overlay: ['proof' => true, 'claim' => 'It is <saved>', 'checks' => 1], step: 'Answer it', actor: 'Reviewer'),
+        ];
+        $manifest = ReportManifest::build([new TestRecording('A::test', 'A', true, $moments)], [array_fill(0, 4, 'a.png')], [null]);
+        file_put_contents($this->reportPath.'/index.html', ReportRenderer::renderHtml($manifest));
+
+        $this->browser()->visit('/index.html')
+            ->assertExpressionEquals("[...document.querySelectorAll('#outline .actor')].map(a => a.textContent).join()", 'Customer,Reviewer')
+            ->click('.assertion')
+            ->assertExpressionEquals("document.querySelector('#step-title').textContent", 'ReviewerAnswer it')
+            ->assertExpressionEquals("document.querySelector('.claim-text').textContent", 'It is <saved>')
+            ->assertDontSee('assertTrue')
+            ->assertSee('1 assertion passed');
     }
 
     public function test_the_footer_names_the_build_at_the_bottom_of_the_viewport(): void

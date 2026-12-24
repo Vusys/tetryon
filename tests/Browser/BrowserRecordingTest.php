@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Vusys\Tetryon\Tests\Browser;
 
 use Override;
+use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\ExpectationFailedException;
 use PHPUnit\Framework\TestCase;
 use Vusys\Tetryon\Core\Config\Configuration;
@@ -337,6 +338,50 @@ final class BrowserRecordingTest extends TestCase
         self::assertSame(['assertVisible("#panel")'], $moments[0]->assertions);
         self::assertSame('"12345678…" is not shown', $moments[1]->caption);
         self::assertSame(['assertDontSee("12345678-1234-4234-8234-123456789abc")'], $moments[1]->assertions);
+    }
+
+    public function test_a_claim_is_recorded_with_its_code_and_who_was_there(): void
+    {
+        $browser = $this->recordingBrowser('/recording.html')->as('Reviewer')
+            ->prove('One is one', fn () => self::assertSame(1, 1));
+
+        $moments = $browser->finishedRecording('t', true, null, 'x')->moments ?? [];
+        $moment = array_find($moments, static fn (Moment $moment): bool => $moment->verified);
+
+        self::assertSame('One is one', $moment?->caption);
+        self::assertSame('Reviewer', $moment->actor);
+        self::assertTrue($moment->verified);
+        self::assertSame(['proof' => true, 'claim' => 'One is one', 'checks' => 1], $moment->overlay);
+        self::assertSame(['self::assertSame(1, 1)'], $moment->assertions);
+    }
+
+    public function test_a_false_claim_is_recorded_with_why_it_failed(): void
+    {
+        $browser = $this->recordingBrowser('/recording.html');
+
+        try {
+            $browser->prove('One is two', fn () => self::assertSame(2, 1));
+            self::fail('Expected the claim to fail.');
+        } catch (ExpectationFailedException) {
+            // expected: recorded and rethrown.
+        }
+
+        $moments = $browser->finishedRecording('t', false, null, 'x')->moments ?? [];
+        $moment = array_find($moments, static fn (Moment $moment): bool => $moment->outcome === 'failed');
+
+        self::assertSame('Expected: One is two', $moment?->caption);
+        self::assertFalse($moment->verified);
+        self::assertSame(['self::assertSame(2, 1)'], $moment->assertions);
+        self::assertSame('Failed asserting that 1 is identical to 2.', $moment->overlay['failure'] ?? null);
+    }
+
+    public function test_a_claim_that_checks_nothing_fails_even_when_not_recording(): void
+    {
+        $this->expectException(AssertionFailedError::class);
+        $this->expectExceptionMessage('made no assertions, so it proved nothing');
+
+        $configuration = $this->startBrowser();
+        new Browser($this->driver ?? self::fail('Driver did not start.'), $configuration)->prove('All is well', fn (): bool => true);
     }
 
     public function test_a_gesture_outside_a_beat_is_not_measured(): void

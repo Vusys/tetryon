@@ -255,9 +255,9 @@ final class ReportManifestTest extends TestCase
         self::assertIsArray($manifest['tests']);
         self::assertIsArray($manifest['tests'][0]);
         self::assertSame([
-            ['index' => 0, 'label' => 'Start', 'startMs' => 10, 'endMs' => 50, 'failed' => false],
-            ['index' => 1, 'label' => 'Open', 'startMs' => 50, 'endMs' => 1000, 'failed' => false],
-            ['index' => 2, 'label' => 'Save', 'startMs' => 1000, 'endMs' => 1300, 'failed' => true],
+            ['index' => 0, 'label' => 'Start', 'actor' => null, 'startMs' => 10, 'endMs' => 50, 'failed' => false],
+            ['index' => 1, 'label' => 'Open', 'actor' => null, 'startMs' => 50, 'endMs' => 1000, 'failed' => false],
+            ['index' => 2, 'label' => 'Save', 'actor' => null, 'startMs' => 1000, 'endMs' => 1300, 'failed' => true],
         ], $manifest['tests'][0]['steps']);
     }
 }

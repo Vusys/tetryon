@@ -155,7 +155,7 @@ final class ReportManifest
      * the proofs after a beat count towards it and the timeline has no gaps.
      *
      * @param  list<Moment>  $moments
-     * @return list<array{index: int, label: string, startMs: int, endMs: int, failed: bool}>
+     * @return list<array{index: int, label: string, actor: string|null, startMs: int, endMs: int, failed: bool}>
      */
     private static function steps(array $moments): array
     {
@@ -169,6 +169,7 @@ final class ReportManifest
                 $steps[] = [
                     'index' => $moment->stepIndex,
                     'label' => $moment->step ?? 'Start',
+                    'actor' => $moment->actor,
                     'startMs' => $moment->atMs,
                     'endMs' => $moment->atMs,
                     'failed' => false,
